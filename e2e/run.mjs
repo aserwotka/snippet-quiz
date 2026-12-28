@@ -91,6 +91,10 @@ try {
   await gm.waitForFunction(() => [...document.querySelectorAll("aside small")].every((s) => s.textContent === "gotowy"));
   step("everyone has the media for the first question");
   await gm.screenshot({ path: `${OUTPUT}/gm-lobby.png` });
+  const countdown = gm.getByLabel("Odliczanie");
+  assert.deepEqual(await countdown.locator("option").allTextContents(), Array.from({ length: 10 }, (_, i) => `od ${i + 1}`));
+  assert.equal(await countdown.inputValue(), "3");
+  await countdown.selectOption("2");
   await button(gm, "Start").click();
   await players[0].locator(".countdown").waitFor();
   assert.ok(!(await players[0].content()).includes("Co to za budowla"), "the question must stay hidden during the countdown");

@@ -98,13 +98,15 @@ function Invite({ code }: { code: string }) {
   );
 }
 
+const COUNTDOWN_OPTIONS = Array.from({ length: 10 }, (_, i) => i + 1);
+
 function LobbySettings({ host }: { host: Host }) {
   const { settings } = host.game;
   return (
     <section className="panel settings">
       <label>Odliczanie
         <select value={settings.countdownSeconds} onChange={(e) => host.act(() => { settings.countdownSeconds = Number(e.target.value); })}>
-          <option value={3}>od 3</option><option value={5}>od 5</option>
+          {COUNTDOWN_OPTIONS.map((seconds) => <option key={seconds} value={seconds}>od {seconds}</option>)}
         </select>
       </label>
       <label>Blokada po błędnej odpowiedzi (sekundy)

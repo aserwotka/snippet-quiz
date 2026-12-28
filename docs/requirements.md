@@ -46,7 +46,7 @@ Status: accepted on 2026-12-28.
 - The GM selects one or more question sets, the number of questions and the proportions between sets, e.g. 70% films and 30% games. The default is an equal split.
 - The order is random, or optionally the same as in the set. Questions do not repeat within a session.
 - A summary screen appears after the last question.
-- The start is preceded by a countdown from 3 or 5.
+- The start is preceded by a countdown from a value between 1 and 10, 3 by default.
 - The GM always sees the question, the full answer, the scores and what the players currently see.
 - A session can be saved to the GM's disk and loaded later.
 
