@@ -13,6 +13,7 @@ const PROBLEMS: Record<Problem, string> = {
   offline: "Brak połączenia. Sprawdź internet i spróbuj ponownie.",
   room_full: "Zbyt wiele osób łączy się naraz. Spróbuj ponownie za chwilę.",
   replaced: "Ta gra jest otwarta w innym oknie. Graj tam albo dołącz ponownie tutaj.",
+  ended: "Mistrz Gry zakończył sesję.",
   full: "W tej grze jest już komplet graczy.",
   nick_taken: "Ten nick jest zajęty. Wybierz inny albo wróć do gry swoim kluczem.",
   bad_nick: `Podaj nick o długości do ${MAX_NICK_LENGTH} znaków.`,
@@ -100,7 +101,14 @@ function GameScreen({ view, urls, playerKey, online }: { view: PlayerView; urls:
             </li>
           ))}
         </ul>
-        <p className="muted">Twój klucz gracza: <b>{playerKey}</b>. Zapisz go, żeby wrócić do gry na innym urządzeniu.</p>
+        {view.phase === "summary"
+          ? <button className="primary" onClick={() => session.leave()}>Wróć na stronę główną</button>
+          : (
+            <div className="leave">
+              <p className="muted">Twój klucz gracza: <b>{playerKey}</b>. Zapisz go, żeby wrócić do gry na innym urządzeniu.</p>
+              <button onClick={() => session.leave()}>Wyjdź z gry</button>
+            </div>
+          )}
       </footer>
     </>
   );

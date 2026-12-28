@@ -30,10 +30,7 @@ async function waitFor(url) {
   }
   throw new Error(`${url} did not start\n${servers.map((s) => `${s.name}: ${s.child.log}`).join("\n")}`);
 }
-for (const url of [PLAYER_URL, GM_URL]) {
-  const busy = await fetch(url).then(() => true, () => false);
-  if (busy) { console.error(`${url} is already in use`); process.exit(1); }
-}
+const isUp = (url) => fetch(url).then(async (r) => (await r.text()).includes("Snippet Quiz"), () => false);
 
 let browser;
 const errors = [];
@@ -41,8 +38,11 @@ const started = performance.now();
 const step = (text) => console.log(`${((performance.now() - started) / 1000).toFixed(1).padStart(5)}s  ${text}`);
 
 try {
-  serve("signaling", ["node_modules/wrangler/bin/wrangler.js", "dev", "--port", "8787", "-c", "apps/signaling/wrangler.jsonc"]);
-  serve("gm", ["node_modules/vite/bin/vite.js", "preview", "apps/gm", "-c", "apps/gm/vite.config.ts"]);
+  // Servers started by a developer are reused: every session has its own code.
+  if (await isUp(PLAYER_URL)) console.log(`Using the service already running at ${PLAYER_URL}`);
+  else serve("signaling", ["node_modules/wrangler/bin/wrangler.js", "dev", "--port", "8787", "-c", "apps/signaling/wrangler.jsonc"]);
+  if (await isUp(GM_URL)) console.log(`Using the service already running at ${GM_URL}`);
+  else serve("gm", ["node_modules/vite/bin/vite.js", "preview", "apps/gm", "-c", "apps/gm/vite.config.ts"]);
   await Promise.all([waitFor(PLAYER_URL), waitFor(GM_URL)]);
   step("servers are up");
 
@@ -150,6 +150,36 @@ try {
   await Promise.all(players.map((p) => p.getByText("Koniec gry").waitFor()));
   await players[0].screenshot({ path: `${OUTPUT}/player-summary.png` });
   step("summary is shown to everyone");
+
+  await button(players[0], "Wróć na stronę główną").click();
+  assert.equal(await players[0].locator("[name=code]").inputValue(), "", "a finished game must not be offered again");
+  await button(gm, "Wróć na stronę główną").click();
+  await button(gm, "Otwórz sesję").waitFor();
+  await gm.waitForTimeout(1500);
+  assert.ok(await players[1].getByText("Koniec gry").isVisible(), "final scores stay after the session is closed");
+  assert.equal(await players[1].locator(".banner").count(), 0);
+  step("everyone can go back to the start page");
+
+  await button(gm, "Otwórz sesję").click();
+  const nextCode = await gm.locator(".room-code").textContent();
+  assert.notEqual(nextCode, code);
+  await gm.waitForFunction(() => !document.querySelector("header .error"));
+  for (const [i, p] of players.slice(0, 2).entries()) {
+    if (i === 1) await button(p, "Wróć na stronę główną").click();
+    await p.locator("[name=code]").fill(nextCode);
+    await join(p, `Gracz ${i + 1}`);
+    await p.locator(".buzzer").waitFor();
+  }
+  await button(players[0], "Wyjdź z gry").click();
+  await gm.locator("aside li.away", { hasText: "Gracz 1" }).waitFor();
+  await players[0].locator("[name=code]").fill(nextCode);
+  await button(players[0], "Wróć do gry").click();
+  await gm.locator("aside li.away").waitFor({ state: "detached" });
+  await button(gm, "Zakończ sesję").click();
+  await gm.screenshot({ path: `${OUTPUT}/gm-end.png` });
+  await button(gm, "Zakończ").click();
+  await Promise.all(players.slice(0, 2).map((p) => p.getByText("Mistrz Gry zakończył sesję").waitFor()));
+  step("a second session works, players can leave and return, and closing it informs them");
 
   assert.deepEqual(errors, []);
   console.log("PASSED");

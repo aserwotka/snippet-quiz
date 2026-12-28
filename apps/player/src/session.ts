@@ -3,7 +3,7 @@ import {
   type JoinError, type MediaRef, type PlayerView, type SignalSocket, type ToGm, type ToPlayer,
 } from "@snippet-quiz/shared";
 
-export type Problem = "no_gm" | "blocked" | "unreachable" | "offline" | "room_full" | "replaced" | JoinError;
+export type Problem = "no_gm" | "blocked" | "unreachable" | "offline" | "room_full" | "replaced" | "ended" | JoinError;
 
 export interface SessionState {
   status: "idle" | "connecting" | "joined" | "reconnecting";
@@ -21,6 +21,7 @@ const storageKey = (code: string) => `snippet-quiz:key:${code}`;
 
 // Private browsing may forbid storage; the key is then only shown on the screen.
 export const savedKey = (code: string) => { try { return localStorage.getItem(storageKey(code)); } catch { return null; } };
+const forgetKey = (code: string) => { try { localStorage.removeItem(storageKey(code)); } catch { /* see above */ } };
 const saveKey = (code: string, key: string) => { try { localStorage.setItem(storageKey(code), key); } catch { /* see above */ } };
 
 /** The player's side of one game session, including reconnecting. */
@@ -43,6 +44,22 @@ export class Session {
     this.identity = identity;
     this.set({ status: "connecting", problem: null });
     this.connect();
+  }
+
+  /** Returns to the start page. After a finished game nothing about it is kept. */
+  leave() {
+    const finished = this.state.view?.phase === "summary";
+    this.reset(null);
+    if (!finished) return;
+    forgetKey(this.code);
+    history.replaceState(null, "", location.pathname);
+  }
+
+  private reset(problem: Problem | null) {
+    this.drop();
+    for (const url of this.state.urls.values()) URL.revokeObjectURL(url);
+    this.encrypted.clear();
+    this.set({ ...INITIAL, problem });
   }
 
   buzz() { if (this.state.view) this.send({ t: "buzz", question: this.state.view.number - 1 }); }
@@ -85,6 +102,12 @@ export class Session {
     }
     if (message.t === "rejected") this.stop(message.reason);
     if (message.t === "replaced") this.stop("replaced");
+    if (message.t === "ended") {
+      // The final scores stay on the screen until the player leaves.
+      if (this.state.view?.phase === "summary") return this.drop();
+      forgetKey(this.code);
+      this.reset("ended");
+    }
   }
 
   /** Decrypts whatever the current view allows to be shown. */
@@ -104,6 +127,7 @@ export class Session {
   private lost(problem: Problem) {
     if (this.state.status !== "joined" && this.state.status !== "reconnecting") return this.stop(problem);
     this.drop();
+    if (this.state.view?.phase === "summary") return;
     this.set({ status: "reconnecting", problem });
     this.retry = setTimeout(() => this.connect(), RETRY_MS);
   }

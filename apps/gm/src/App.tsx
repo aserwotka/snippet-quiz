@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { MAX_PLAYERS, Stage, byScore, useSecondsLeft, type Player } from "@snippet-quiz/shared";
 import { Host, SIGNALING_URL } from "./host.ts";
 import { prepareSamples } from "./samples.ts";
@@ -19,7 +19,7 @@ export function App() {
     setBusy(false);
   };
 
-  if (host) return <SessionScreen host={host} />;
+  if (host) return <SessionScreen host={host} onExit={() => { host.close(); setHost(null); }} />;
   return (
     <main className="start">
       <h1>Snippet Quiz</h1>
@@ -30,7 +30,7 @@ export function App() {
   );
 }
 
-function SessionScreen({ host }: { host: Host }) {
+function SessionScreen({ host, onExit }: { host: Host; onExit: () => void }) {
   const version = useSyncExternalStore(host.subscribe, host.getVersion);
   const { game } = host;
   // Players never see this view's owner, so it contains exactly what everyone sees.
@@ -43,6 +43,7 @@ function SessionScreen({ host }: { host: Host }) {
         <h1>Snippet Quiz</h1>
         {!host.online && <p className="error" role="status">Brak połączenia z usługą kojarzącą. Nowi gracze nie mogą teraz dołączyć, próbujemy ponownie…</p>}
         <Invite code={host.code} />
+        {game.phase !== "summary" && <EndSession needsConfirmation={game.players.length > 0} onExit={onExit} />}
       </header>
       <main>
         <section className="preview" aria-label="Podgląd ekranu graczy">
@@ -56,10 +57,29 @@ function SessionScreen({ host }: { host: Host }) {
             <p className="answer">Odpowiedź: <strong>{game.question.answer}</strong></p>
           </section>
         )}
-        <Controls host={host} answering={answering} />
+        {game.phase === "summary"
+          ? <section className="controls"><button className="primary" onClick={onExit}>Wróć na stronę główną</button></section>
+          : <Controls host={host} answering={answering} />}
       </main>
       <Players host={host} />
     </div>
+  );
+}
+
+function EndSession({ needsConfirmation, onExit }: { needsConfirmation: boolean; onExit: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <button onClick={() => (needsConfirmation ? dialog.current?.showModal() : onExit())}>Zakończ sesję</button>
+      <dialog ref={dialog} aria-labelledby="end-title">
+        <h2 id="end-title">Zakończyć sesję?</h2>
+        <p>Gracze zostaną rozłączeni, a punkty przepadną.</p>
+        <div className="dialog-buttons">
+          <button autoFocus onClick={() => dialog.current?.close()}>Graj dalej</button>
+          <button className="bad" onClick={onExit}>Zakończ</button>
+        </div>
+      </dialog>
+    </>
   );
 }
 

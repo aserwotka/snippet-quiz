@@ -30,6 +30,8 @@ export type ToPlayer =
   | { t: "welcome"; key: string }
   | { t: "rejected"; reason: JoinError }
   | { t: "replaced" }
+  /** The Game Master closed the session: do not try to reconnect. */
+  | { t: "ended" }
   | { t: "view"; view: PlayerView };
 
 export type ToGm =

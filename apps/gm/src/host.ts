@@ -53,6 +53,19 @@ export class Host {
     });
   }
 
+  /** Ends the session for everyone and releases its resources. */
+  close() {
+    clearTimeout(this.retry);
+    clearTimeout(this.timer);
+    this.signal?.close();
+    const links = [...this.links.values()];
+    this.links.clear();
+    for (const link of links) link.peer.send({ t: "ended" } satisfies ToPlayer);
+    // The delay lets the message out before the connections close.
+    setTimeout(() => links.forEach((link) => link.peer.close()), 1000);
+    for (const url of this.prepared.urls.values()) URL.revokeObjectURL(url);
+  }
+
   /** Applies a Game Master's decision and shows everyone the result. */
   act(change: (game: Game) => void) { change(this.game); this.publish(); }
 

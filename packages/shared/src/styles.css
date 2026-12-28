@@ -16,6 +16,9 @@ button.good { background: var(--good); color: #04281a; font-weight: 600; }
 button.bad { background: var(--bad); color: #330606; font-weight: 600; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 input, select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .5rem .75rem; }
+dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 1.5rem; max-width: 26rem; }
+dialog::backdrop { background: rgb(0 0 0 / .6); }
+.dialog-buttons { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.25rem; }
 .panel { background: var(--panel); border-radius: 12px; padding: 1.25rem; }
 .muted { color: var(--muted); }
 .error { color: var(--bad); }
