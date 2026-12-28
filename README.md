@@ -2,7 +2,7 @@
 
 A quiz game for a group of friends: the Game Master shows a snippet of a photo, video or sound, and the players guess what it is.
 
-This is a non-commercial project at an early stage. The current prototype plays three sample photo questions with up to 8 players; see the [requirements](docs/requirements.md) for the full plan.
+This is a non-commercial project at an early stage. The current prototype plays three sample photo questions with up to 8 players; see the [project state](docs/project-state.md) for what works and what is planned, and the [wiki](docs/wiki/README.md) for technical notes.
 
 ## How it works
 
