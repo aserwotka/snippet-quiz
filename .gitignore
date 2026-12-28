@@ -1,0 +1,20 @@
+# .NET
+bin/
+obj/
+*.user
+.vs/
+# Node
+node_modules/
+dist/
+# Media and user data must never be committed
+/data/
+*.sqlite
+*.sqlite-*
+*.db
+*.mp4
+*.webm
+*.mp3
+*.wav
+# Secrets and logs
+.env*
+*.log
