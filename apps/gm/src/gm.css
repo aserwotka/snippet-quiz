@@ -1,0 +1,31 @@
+.start { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 1rem; }
+.start h1 { font-size: 2.6rem; }
+.session { height: 100vh; display: grid; grid-template: auto 1fr / 1fr 22rem; }
+.session > header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; padding: .75rem 1.25rem; background: var(--panel); }
+.session h1 { font-size: 1.2rem; }
+.invite { margin-left: auto; display: flex; align-items: center; gap: .75rem; }
+.room-code { font-size: 1.5rem; letter-spacing: .15em; color: var(--accent); }
+.invite input { width: 19rem; }
+.session > main { display: flex; flex-direction: column; gap: 1rem; padding: 1.25rem; min-height: 0; overflow: auto; }
+.preview { flex: 1; min-height: 16rem; display: flex; flex-direction: column; gap: .5rem; }
+.preview h2, aside h2 { font-size: 1rem; }
+.screen { flex: 1; min-height: 0; border: 2px solid var(--line); border-radius: 12px; padding: 1rem; overflow: auto; }
+.screen .stage-media { max-height: 36vh; }
+.screen .countdown { font-size: 5rem; }
+.question h2 { font-size: 1.2rem; }
+.answer strong { color: var(--accent); font-size: 1.2rem; }
+.settings { display: flex; flex-wrap: wrap; gap: 1rem 2rem; }
+.settings label { display: flex; align-items: center; gap: .75rem; }
+.settings input { width: 5rem; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; min-height: 3.5rem; }
+.controls button { font-size: 1.1rem; padding: .75rem 1.5rem; }
+.floor { font-size: 1.2rem; }
+aside { border-left: 1px solid var(--line); padding: 1.25rem; overflow: auto; }
+aside ul { list-style: none; margin: .75rem 0 0; padding: 0; display: grid; gap: .5rem; }
+aside li { display: flex; align-items: center; gap: .5rem; background: var(--panel); border: 2px solid transparent; border-radius: 10px; padding: .5rem .6rem; }
+aside li div { flex: 1; min-width: 0; display: grid; }
+aside li div strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+aside li button { padding: .2rem .6rem; }
+aside output { min-width: 2.2rem; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.answering { border-color: var(--good) !important; }
+.away { opacity: .55; }

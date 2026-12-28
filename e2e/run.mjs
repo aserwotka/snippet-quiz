@@ -1,0 +1,162 @@
+// Plays a whole game in real browsers: one Game Master and eight players, connected over WebRTC.
+// Usage: npm run build && npm run e2e
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { chromium } from "playwright-core";
+
+const PLAYER_URL = "http://localhost:8787", GM_URL = "http://localhost:5174";
+const OUTPUT = "e2e/output";
+mkdirSync(OUTPUT, { recursive: true });
+
+const servers = [];
+function serve(name, args) {
+  const child = spawn(process.execPath, args, { env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+  child.log = "";
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", (d) => { child.log += d; });
+  servers.push({ name, child });
+}
+function stopServers() {
+  for (const { child } of servers) {
+    if (child.exitCode !== null) continue;
+    if (process.platform === "win32") { try { execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" }); } catch { /* already gone */ } }
+    else child.kill();
+  }
+}
+async function waitFor(url) {
+  for (let i = 0; i < 100; i++) {
+    try { if ((await fetch(url)).ok) return; } catch { /* not up yet */ }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`${url} did not start\n${servers.map((s) => `${s.name}: ${s.child.log}`).join("\n")}`);
+}
+for (const url of [PLAYER_URL, GM_URL]) {
+  const busy = await fetch(url).then(() => true, () => false);
+  if (busy) { console.error(`${url} is already in use`); process.exit(1); }
+}
+
+let browser;
+const errors = [];
+const started = performance.now();
+const step = (text) => console.log(`${((performance.now() - started) / 1000).toFixed(1).padStart(5)}s  ${text}`);
+
+try {
+  serve("signaling", ["node_modules/wrangler/bin/wrangler.js", "dev", "--port", "8787", "-c", "apps/signaling/wrangler.jsonc"]);
+  serve("gm", ["node_modules/vite/bin/vite.js", "preview", "apps/gm", "-c", "apps/gm/vite.config.ts"]);
+  await Promise.all([waitFor(PLAYER_URL), waitFor(GM_URL)]);
+  step("servers are up");
+
+  browser = await chromium.launch({ channel: process.env.E2E_CHANNEL ?? "msedge" });
+  const open = async (name, url) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    page.setDefaultTimeout(15_000);
+    page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
+    page.on("console", (m) => m.type() === "error" && errors.push(`${name}: ${m.text()}`));
+    await page.goto(url);
+    return page;
+  };
+  const button = (page, name) => page.getByRole("button", { name, exact: true });
+
+  const gm = await open("gm", GM_URL);
+  await button(gm, "Otwórz sesję").click();
+  const code = await gm.locator(".room-code").textContent();
+  await gm.waitForFunction(() => !document.querySelector("header .error"));
+
+  const stranger = await open("stranger", `${PLAYER_URL}/#ZZZZZ`);
+  await stranger.getByLabel("Nick").fill("Zagubiony");
+  await button(stranger, "Dołącz").click();
+  await stranger.getByText("Nie znaleziono gry").waitFor();
+  step("a wrong code is reported");
+
+  const join = async (page, nick) => {
+    await page.getByLabel("Nick").fill(nick);
+    await button(page, "Dołącz").click();
+  };
+  const players = await Promise.all(Array.from({ length: 8 }, async (_, i) => {
+    const page = await open(`player ${i + 1}`, `${PLAYER_URL}/#${code}`);
+    await page.locator(".avatar-option").nth(i).click();
+    await join(page, `Gracz ${i + 1}`);
+    await page.locator(".buzzer").waitFor();
+    return page;
+  }));
+  await gm.getByText("Gracze (8/8)").waitFor();
+  step("8 players joined over WebRTC");
+
+  await stranger.locator("[name=code]").fill(code);
+  await button(stranger, "Dołącz").click();
+  await stranger.getByText("komplet graczy").waitFor();
+  step("a ninth player is turned away");
+
+  await gm.waitForFunction(() => [...document.querySelectorAll("aside small")].every((s) => s.textContent === "gotowy"));
+  step("everyone has the media for the first question");
+  await gm.screenshot({ path: `${OUTPUT}/gm-lobby.png` });
+  await button(gm, "Start").click();
+  await players[0].locator(".countdown").waitFor();
+  assert.ok(!(await players[0].content()).includes("Co to za budowla"), "the question must stay hidden during the countdown");
+  const media = (page) => page.locator(".stage-media").waitFor();
+  await Promise.all(players.map(media));
+  for (const page of players) assert.ok(!(await page.content()).includes("Latarnia"), "the answer must stay hidden");
+  await players[0].screenshot({ path: `${OUTPUT}/player-question.png` });
+  step("the question is shown to everyone");
+
+  // All at once: exactly one player may get the floor.
+  await Promise.all(players.map((p) => p.locator(".buzzer").click({ timeout: 1000 }).catch(() => {})));
+  await gm.locator(".floor").waitFor();
+  await gm.waitForTimeout(300);
+  const labels = await Promise.all(players.map((p) => p.locator(".buzzer").textContent()));
+  assert.equal(labels.filter((l) => l === "Odpowiadasz!").length, 1);
+  assert.equal(labels.filter((l) => l.startsWith("Odpowiada Gracz")).length, 7);
+  for (const p of players) assert.ok(await p.locator(".buzzer").isDisabled());
+  const first = labels.indexOf("Odpowiadasz!");
+  await gm.screenshot({ path: `${OUTPUT}/gm-answering.png` });
+  step(`simultaneous buzz: only player ${first + 1} got the floor`);
+
+  await button(gm, "Błędna").click();
+  await players[first].getByText(/Blokada: \d s/).waitFor();
+  const second = (first + 1) % 8;
+  await players[second].locator(".buzzer:enabled").click();
+  await gm.locator(".floor", { hasText: `Gracz ${second + 1}` }).waitFor();
+  await button(gm, "Poprawna").click();
+  await Promise.all(players.map((p) => p.getByText("Latarnia morska").waitFor()));
+  assert.equal(await gm.getByLabel(`Punkty: Gracz ${second + 1}`).textContent(), "3");
+  await players[second].screenshot({ path: `${OUTPUT}/player-answer.png` });
+  step("wrong answer locks out, correct answer scores and reveals");
+
+  // Refreshing the page must bring the same player back.
+  const page = players[second];
+  await page.reload();
+  await gm.locator("aside li.away", { hasText: `Gracz ${second + 1}` }).waitFor();
+  await button(page, "Wróć do gry").click();
+  await page.getByText("Latarnia morska").waitFor();
+  await media(page);
+  assert.equal(await page.locator(".players .you strong").textContent(), "3");
+  step("a player returned after a refresh with the same score");
+
+  await button(gm, "Następne pytanie").click();
+  await Promise.all(players.map(async (p) => { await p.getByText("Czym można tak podróżować?").waitFor(); await media(p); }));
+  await players[0].keyboard.press("Space");
+  await gm.locator(".floor", { hasText: "Gracz 1" }).waitFor();
+  await button(gm, "Błędna").click();
+  assert.equal(await gm.getByLabel("Punkty: Gracz 1", { exact: true }).textContent(), second === 0 ? "2" : "-1");
+  await button(gm, "Pokaż odpowiedź").click();
+  await Promise.all(players.map((p) => p.getByText("Balon na ogrzane powietrze").waitFor()));
+  step("space bar buzzes, penalty is applied, answer revealed without a winner");
+
+  await button(gm, "Następne pytanie").click();
+  await gm.locator(".stage-media").waitFor();
+  await button(gm, "Pokaż odpowiedź").click();
+  await button(gm, "Zakończ grę").click();
+  await Promise.all(players.map((p) => p.getByText("Koniec gry").waitFor()));
+  await players[0].screenshot({ path: `${OUTPUT}/player-summary.png` });
+  step("summary is shown to everyone");
+
+  assert.deepEqual(errors, []);
+  console.log("PASSED");
+} catch (error) {
+  console.error("FAILED", error, errors);
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+  stopServers();
+}

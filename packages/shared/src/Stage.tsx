@@ -1,0 +1,58 @@
+import { useEffect, useState } from "react";
+import type { PlayerView } from "./protocol.ts";
+
+/** Whole seconds left, counted locally from the moment `ms` was received. */
+export function useSecondsLeft(ms: number, receivedAt: unknown): number {
+  const [left, setLeft] = useState(ms);
+  useEffect(() => {
+    const end = performance.now() + ms;
+    setLeft(ms);
+    if (ms <= 0) return;
+    const timer = setInterval(() => {
+      const rest = Math.max(0, end - performance.now());
+      setLeft(rest);
+      if (rest === 0) clearInterval(timer);
+    }, 100);
+    return () => clearInterval(timer);
+  }, [ms, receivedAt]);
+  return Math.ceil(left / 1000);
+}
+
+/**
+ * What players see in the middle of the screen. The Game Master's preview renders the same component.
+ * `urls` maps media ids to object URLs of already decrypted items.
+ */
+export function Stage({ view, urls }: { view: PlayerView; urls: ReadonlyMap<string, string> }) {
+  const seconds = useSecondsLeft(view.countdownMs, view);
+  if (view.phase === "lobby") return <div className="stage"><p className="stage-note">Czekamy, aż Mistrz Gry rozpocznie grę</p></div>;
+  if (view.phase === "summary") return <Summary view={view} />;
+  if (view.phase === "countdown") return <div className="stage"><div className="countdown" key={seconds}>{seconds}</div></div>;
+  const shown = view.answer ?? view.question;
+  if (!shown) return null;
+  const url = urls.get(shown.media.id);
+  return (
+    <div className="stage">
+      <h2 className="stage-question">{view.question?.text}</h2>
+      {url ? <img className="stage-media" src={url} alt={view.answer ? view.answer.text : "Fragment zdjęcia do odgadnięcia"} />
+        : <p className="stage-note" role="status">Pobieranie zdjęcia…</p>}
+      {view.answer && <p className="stage-answer">{view.answer.text}</p>}
+    </div>
+  );
+}
+
+export const byScore = <T extends { score: number }>(players: readonly T[]) => [...players].sort((a, b) => b.score - a.score);
+
+function Summary({ view }: { view: PlayerView }) {
+  const players = byScore(view.players);
+  return (
+    <div className="stage">
+      <h2 className="stage-question">Koniec gry</h2>
+      <ol className="summary">
+        {players.map((p) => (
+          // Players with equal scores share a place.
+          <li key={p.id}><b>{players.findIndex((x) => x.score === p.score) + 1}.</b> <span className="avatar">{p.avatar}</span> {p.nick} <strong>{p.score}</strong></li>
+        ))}
+      </ol>
+    </div>
+  );
+}

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
+  <defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="#1b2a55"/><stop offset="1" stop-color="#f29b6b"/></linearGradient></defs>
+  <rect width="1200" height="800" fill="url(#s)"/><circle cx="930" cy="470" r="70" fill="#ffe2a8"/>
+  <path d="M600 215 0 90v200z" fill="#fff3b8" opacity=".45"/><rect y="560" width="1200" height="240" fill="#1d4a6b"/>
+  <path d="M0 620q75-25 150 0t150 0 150 0 150 0 150 0 150 0 150 0 150 0M0 700q75-25 150 0t150 0 150 0 150 0 150 0 150 0 150 0 150 0" fill="none" stroke="#5d9cc0" stroke-width="8"/>
+  <path d="M380 800q40-190 220-200t240 200z" fill="#3a3535"/>
+  <path d="M545 270h110l35 350H510z" fill="#f4f1ea"/><path d="M538 340h124l8 80H530zM522 500h156l9 80H514z" fill="#c8352f"/>
+  <rect x="525" y="250" width="150" height="22" fill="#272b33"/><rect x="560" y="180" width="80" height="70" fill="#ffe680"/>
+  <path d="M560 180v70M600 180v70M640 180v70" stroke="#272b33" stroke-width="8"/><path d="M545 182q55-75 110 0z" fill="#c8352f"/><rect x="580" y="560" width="40" height="58" rx="20" fill="#272b33"/>
+</svg>

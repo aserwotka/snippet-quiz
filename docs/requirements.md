@@ -75,9 +75,9 @@ Status: accepted on 2026-12-28.
 
 - GM application: C# / .NET 10, React + TypeScript interface, FFmpeg, SQLite.
 - Player page: React + TypeScript.
+- Signalling service and player page hosting: Cloudflare Workers with Durable Objects, free plan.
 
 ## 11. Open points
 
-- Choice of a free signalling service and hosting for the player page.
 - Speed with 8 players at the same time.
 - Connection with a player on home internet (so far tested over 5G in Chrome).

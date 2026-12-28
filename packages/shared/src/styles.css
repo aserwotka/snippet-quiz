@@ -1,0 +1,33 @@
+:root {
+  color-scheme: dark;
+  --bg: #14171f; --panel: #1f2430; --line: #353c4d; --text: #eef0f5; --muted: #a4acbf;
+  --accent: #ffc53d; --on-accent: #241a00; --good: #3ecf8e; --bad: #ff6b6b;
+  font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+h1, h2, h3, p { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+button { background: var(--line); border: 0; border-radius: 8px; padding: .55rem 1rem; cursor: pointer; }
+button:hover:not(:disabled) { filter: brightness(1.15); }
+button:disabled { opacity: .4; cursor: not-allowed; }
+button.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.good { background: var(--good); color: #04281a; font-weight: 600; }
+button.bad { background: var(--bad); color: #330606; font-weight: 600; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+input, select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .5rem .75rem; }
+.panel { background: var(--panel); border-radius: 12px; padding: 1.25rem; }
+.muted { color: var(--muted); }
+.error { color: var(--bad); }
+.avatar { font-size: 1.5em; line-height: 1; }
+.stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; min-height: 100%; text-align: center; }
+.stage-note { color: var(--muted); font-size: 1.2rem; }
+.stage-question { font-size: 1.6rem; text-wrap: balance; }
+.stage-media { max-width: 100%; max-height: 58vh; min-height: 0; object-fit: contain; border-radius: 10px; }
+.stage-answer { font-size: 1.8rem; font-weight: 700; color: var(--accent); }
+.countdown { font-size: 9rem; font-weight: 800; line-height: 1; color: var(--accent); animation: pop .3s ease-out; }
+@keyframes pop { from { transform: scale(1.4); opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .countdown { animation: none; } }
+.summary { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; font-size: 1.3rem; text-align: left; }
+.summary li { display: flex; gap: .75rem; align-items: center; }
+.summary strong { margin-left: auto; padding-left: 2rem; font-variant-numeric: tabular-nums; }

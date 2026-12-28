@@ -6,6 +6,8 @@ obj/
 # Node
 node_modules/
 dist/
+.wrangler/
+e2e/output/
 # Media and user data must never be committed
 /data/
 *.sqlite
