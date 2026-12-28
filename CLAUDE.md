@@ -12,7 +12,7 @@ Quiz game for friends: a Game Master (GM) shows a snippet of a photo, video or s
 
 Read these before working on the project:
 
-- [docs/project-state.md](docs/project-state.md): what the application does today and what is agreed but not built yet
+- [docs/project-state.md](docs/project-state.md): where we left off, what the application does today, what is agreed but not built yet
 - [docs/wiki/README.md](docs/wiki/README.md): architecture, decisions with reasons, development notes and pitfalls
 
 Keep them up to date in the same change as the code. When documentation and code disagree, trust the code and fix the documentation.

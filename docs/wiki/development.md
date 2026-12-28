@@ -10,6 +10,7 @@ Windows, Node.js 26, .NET 10 SDK, Microsoft Edge (tests), WebView2 Runtime. FFmp
 |---|---|
 | `npm run signaling` | Signalling service and the built player page on port 8787 |
 | `npm run desktop` | Builds everything and starts the GM's application |
+| `npm run desktop:online` | The same, connected to the deployed service |
 | `npm run build` | Builds `apps/player` and `apps/gm` |
 | `npm run build:desktop` | The above plus the C# application |
 | `npm run typecheck`, `npm test` | Types; game rules |
@@ -33,4 +34,8 @@ The GM's interface connects to `VITE_SIGNALING_URL`, set at build time; the defa
 
 ## Deployment
 
-Not done yet. It needs the user's Cloudflare account and a `workers.dev` name: `npm run build`, then `npm run deploy -w @snippet-quiz/signaling`, and a GM build with `VITE_SIGNALING_URL` set to the deployed address. Publishing requires the user's consent.
+The service is deployed to the user's Cloudflare account as the Worker `snippet-quiz`. The address is deliberately not in the public repository: it is in `apps/gm/.env.online` (ignored by git) as `VITE_SIGNALING_URL`.
+
+- `npm run deploy` builds and publishes the player page and the signalling service. Ask the user first. It needs `npx wrangler login` once per computer.
+- After a change in `packages/shared` or `apps/player`, deploy and rebuild the GM's application together: both sides must use the same protocol.
+- To test the deployed service, build the interface with `npm run build -w @snippet-quiz/gm -- --mode online` and run `npm run e2e` with `E2E_PLAYER_URL` set to the address. Run `npm run build` afterwards to return to local testing.

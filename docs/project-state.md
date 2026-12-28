@@ -2,7 +2,15 @@
 
 What the application does today, and what has been agreed but not built yet. This is a living document: plans may change, and it is updated together with the code. Reasons behind the choices are in the [wiki](wiki/decisions.md).
 
-Last updated: 2026-12-28. Stage: prototype, on the `prototype` branch.
+Last updated: 2026-12-29. Stage: prototype, on the `prototype` branch.
+
+## Where we left off
+
+- The prototype is complete and deployed. The user has tried it as the GM and asked for small changes, all of them done.
+- The user joined the deployed game from a phone: Chrome worked; Opera blocked WebRTC and showed the intended advice, and the GM saw the failed attempt.
+- No game with friends has been played yet.
+- **Next: the quiz editor** (proposed, the user has not confirmed it yet). Start by agreeing on its scope: where question sets are stored on disk, how sets are listed and opened, how a photo fragment is selected, and what is needed before the first usable version.
+- The editor is the first feature that needs C#: files and SQLite, and a bridge between the interface and `apps/desktop`. None of this exists yet.
 
 ## Overview
 
@@ -10,8 +18,9 @@ Last updated: 2026-12-28. Stage: prototype, on the `prototype` branch.
 |---|---|
 | Session with a code, joining, returning with a key | works |
 | Voice questions with photos | works, 3 built-in sample questions |
-| Direct connections and encrypted media | works locally |
-| Game over the internet | not deployed, not tested |
+| Direct connections and encrypted media | works |
+| Signalling service and player page | deployed on Cloudflare; the automated game passes through it |
+| Joining over the internet | works from a phone in Chrome; a game with several real players not tested yet |
 | Quiz editor, question sets, import and export | not started |
 | Video and audio questions | not started |
 | Multiple choice questions | not started |
@@ -31,7 +40,8 @@ Last updated: 2026-12-28. Stage: prototype, on the `prototype` branch.
 - In the lobby the GM sets the countdown (1-10 s, default 3) and the lockout after a wrong answer (0-60 s, default 5).
 - The countdown runs before every question.
 - The GM sees a preview of the players' screen, the question, the full answer, the scores, and who has already downloaded the next question.
-- The GM can correct scores by one point at a time, and remove players in the lobby or after they disconnect.
+- Once the game has started, the GM can correct scores by one point at a time. The GM can remove players in the lobby or after they disconnect.
+- Scores are not carried over between sessions.
 - A summary appears after the last question. The GM and the players can then return to the start page.
 - The GM can end a session at any time, after a confirmation. Players are told that it has ended.
 - The whole state is in the memory of the GM's application. Closing it ends the session.
@@ -81,13 +91,12 @@ Last updated: 2026-12-28. Stage: prototype, on the `prototype` branch.
 
 ## Next steps
 
-1. Deploy the signalling service and the player page; play over the internet with real players.
-2. Quiz editor for photo questions, question sets, export and import.
-3. Video and audio with FFmpeg.
-4. Multiple choice questions.
-5. Saved sessions, several question sets, scoring review.
+1. Quiz editor for photo questions, question sets, export and import.
+2. Video and audio with FFmpeg.
+3. Multiple choice questions.
+4. Saved sessions, several question sets, scoring review.
 
-The order of steps 1 and 2 is still to be confirmed by the user.
+At any time: a game over the internet with real players. Merge `prototype` into `main` when the user decides it is ready, e.g. after that game.
 
 ## Open questions
 

@@ -5,7 +5,8 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright-core";
 
-const PLAYER_URL = "http://localhost:8787", GM_URL = "http://localhost:5174";
+// E2E_PLAYER_URL tests a deployed service; the GM's interface must be built with the same address (--mode online).
+const PLAYER_URL = process.env.E2E_PLAYER_URL ?? "http://localhost:8787", GM_URL = "http://localhost:5174";
 const OUTPUT = "e2e/output";
 mkdirSync(OUTPUT, { recursive: true });
 
@@ -91,6 +92,7 @@ try {
   await gm.waitForFunction(() => [...document.querySelectorAll("aside small")].every((s) => s.textContent === "gotowy"));
   step("everyone has the media for the first question");
   await gm.screenshot({ path: `${OUTPUT}/gm-lobby.png` });
+  assert.equal(await gm.locator("aside output, aside button[aria-label^=Dodaj]").count(), 0, "no scores in the lobby");
   const countdown = gm.getByLabel("Odliczanie");
   assert.deepEqual(await countdown.locator("option").allTextContents(), Array.from({ length: 10 }, (_, i) => `od ${i + 1}`));
   assert.equal(await countdown.inputValue(), "3");
@@ -113,6 +115,9 @@ try {
   assert.equal(labels.filter((l) => l.startsWith("Odpowiada Gracz")).length, 7);
   for (const p of players) assert.ok(await p.locator(".buzzer").isDisabled());
   const first = labels.indexOf("Odpowiadasz!");
+  await gm.getByRole("button", { name: "Dodaj punkt: Gracz 1" }).click();
+  assert.equal(await gm.getByLabel("Punkty: Gracz 1", { exact: true }).textContent(), "1");
+  await gm.getByRole("button", { name: "Odejmij punkt: Gracz 1" }).click();
   await gm.screenshot({ path: `${OUTPUT}/gm-answering.png` });
   step(`simultaneous buzz: only player ${first + 1} got the floor`);
 

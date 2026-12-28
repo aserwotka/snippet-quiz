@@ -167,9 +167,13 @@ function PlayerRow({ host, player }: { host: Host; player: Player }) {
     <li className={player.id === game.answering ? "answering" : player.connected ? "" : "away"}>
       <span className="avatar">{player.avatar}</span>
       <div><strong>{player.nick}</strong><small className="muted">{status}</small></div>
-      <button aria-label={`Odejmij punkt: ${player.nick}`} onClick={() => host.act((g) => g.adjustScore(player.id, -1))}>−</button>
-      <output aria-label={`Punkty: ${player.nick}`}>{player.score}</output>
-      <button aria-label={`Dodaj punkt: ${player.nick}`} onClick={() => host.act((g) => g.adjustScore(player.id, 1))}>+</button>
+      {game.phase !== "lobby" && (
+        <>
+          <button aria-label={`Odejmij punkt: ${player.nick}`} onClick={() => host.act((g) => g.adjustScore(player.id, -1))}>−</button>
+          <output aria-label={`Punkty: ${player.nick}`}>{player.score}</output>
+          <button aria-label={`Dodaj punkt: ${player.nick}`} onClick={() => host.act((g) => g.adjustScore(player.id, 1))}>+</button>
+        </>
+      )}
       {(game.phase === "lobby" || !player.connected) && (
         <button aria-label={`Usuń gracza: ${player.nick}`} title="Usuń gracza" onClick={() => host.removePlayer(player.id)}>✕</button>
       )}
