@@ -31,9 +31,10 @@ The GM's interface connects to `VITE_SIGNALING_URL`, set at build time; the defa
 - **HTTPS in the WebView.** WebRTC and encryption need a secure origin, hence the virtual host `https://snippet-quiz.example`.
 - **WebView2 package** references its WPF control even in a Windows Forms project; the project file removes it.
 - **Attaching Playwright to WebView2** before its first navigation leaves a dead page object. `e2e/desktop.mjs` waits for the address first.
+- **Effects returning a value.** In new Edge versions `scrollIntoView` returns a value; an effect written as `() => element.scrollIntoView()` passes it to React as a cleanup function and the page crashes. Use braces.
 - **Closing the window.** WinForms reports `UserClosing` only for the X button; other programs cause `TaskManagerClosing`. `MainForm` waits for unsaved changes in both cases.
 - **Blob bodies.** WebView2 may not pass a `Blob` request body to the application, so `api.ts` sends an `ArrayBuffer`.
-- **Tests and the user's sets.** `SNIPPET_QUIZ_LIBRARY` points the application to another folder. Automated tests must always set it. They leave their folders in `e2e/output` and in the build output, both ignored by git.
+- **Tests and the user's sets.** `SNIPPET_QUIZ_LIBRARY` points the application to another folder. Automated tests must always set it. They leave their folders in `e2e/output` and in the build output, both ignored by git. `e2e:desktop` also leaves a removed set in the Windows recycle bin.
 - **Testing while the application is open.** Its files are locked, so build elsewhere with `dotnet build apps/desktop -c Release -o <folder>` and set `SNIPPET_QUIZ_EXE` for `e2e:desktop`.
 - **LF/CRLF warnings** from git on Windows are harmless.
 

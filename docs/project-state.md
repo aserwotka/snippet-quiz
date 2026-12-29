@@ -7,8 +7,8 @@ Last updated: 2026-12-29. Stage: prototype, on the `prototype` branch.
 ## Where we left off
 
 - The prototype is deployed, and the user joined a game from a phone in Chrome. No game with friends has been played yet.
-- The first version of the quiz editor (photo questions, export, import) is built and tested automatically. The user is trying it and sending remarks.
-- Next: remarks on the editor, then video and audio.
+- The quiz editor for photo questions is built. The user tried it with their own photos, and the first remarks are done: question names, a wider list with the add button always visible, a warning about unfinished questions.
+- Next: either a trial game with friends or video and audio. The user was asked which comes first and has not decided yet.
 
 ## Overview
 
@@ -95,15 +95,15 @@ Last updated: 2026-12-29. Stage: prototype, on the `prototype` branch.
 
 ## Next steps
 
-1. Remarks on the quiz editor.
-2. Video and audio with FFmpeg.
-3. Multiple choice questions.
-4. Saved sessions, several question sets, scoring review.
+1. Video and audio with FFmpeg.
+2. Multiple choice questions.
+3. Saved sessions, several question sets, scoring review.
 
 At any time: a game over the internet with real players. Merge `prototype` into `main` when the user decides it is ready, e.g. after that game.
 
 ## Open questions
 
+- Size of question sets. Estimates, not measured: 0.2-0.5 MB per photo, about 10 MB per 30 s of 720p video, so 100 video questions may take 1 GB.
 - Speed with large media and 8 players at the same time.
 - Connection with players on home internet.
 - If media are too slow for a GM's upload: an encrypted media pack downloaded before the game.

@@ -1,6 +1,6 @@
 # Decisions
 
-Status as of 2026-12-28.
+Status as of 2026-12-29.
 
 | Decision | Reason |
 |---|---|
@@ -16,6 +16,8 @@ Status as of 2026-12-28.
 | The whole photo is stored with the position of the fragment | The selection can be corrected later. Players still receive a separate, cut image |
 | Requests intercepted in WebView2 instead of a local web server | No open port, and the interface uses ordinary `fetch` |
 | The library never erases files permanently | A mistake must not destroy the user's work; the cost is some disk space |
+| Old set formats are not converted | The user agreed while the prototype has no valuable sets. Ask again before the next format change |
+| Unfinished questions are skipped after a warning | A half-prepared set can still be played |
 | MIT licence | Chosen by the user |
 
 ## Rejected or postponed
