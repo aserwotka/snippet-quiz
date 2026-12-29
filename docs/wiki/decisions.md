@@ -12,6 +12,10 @@ Status as of 2026-12-28.
 | Cloudflare Workers + Durable Objects, free plan | One account for hosting and signalling, 100,000 requests a day; over the limit it fails instead of charging |
 | The countdown precedes every question | From the original requirements |
 | The first buzz to arrive wins | Simple and immediate; a slower connection loses only a fraction of a second |
+| Question sets in `%USERPROFILE%\Snippet-Quiz` | Documents are often uploaded by OneDrive; media should stay on the disk. No spaces in paths, as the user asked |
+| The whole photo is stored with the position of the fragment | The selection can be corrected later. Players still receive a separate, cut image |
+| Requests intercepted in WebView2 instead of a local web server | No open port, and the interface uses ordinary `fetch` |
+| The library never erases files permanently | A mistake must not destroy the user's work; the cost is some disk space |
 | MIT licence | Chosen by the user |
 
 ## Rejected or postponed

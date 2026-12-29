@@ -22,10 +22,28 @@ apps/desktop (C#, WebView2)
 | `packages/shared/src/crypto.ts` | AES-GCM encryption of media |
 | `packages/shared/src/Stage.tsx` | The players' main screen, also rendered as the GM's preview |
 | `apps/gm/src/host.ts` | `Host`: connects `Game` with the network; sends views and media |
-| `apps/gm/src/samples.ts` | Sample questions and photo cropping; to be replaced by the quiz editor |
+| `apps/gm/src/questions.ts` | Reducing photos, cutting fragments, turning a set into a game |
+| `apps/gm/src/Home.tsx`, `Editor.tsx`, `CropBox.tsx` | List of sets, editor, selecting a fragment |
+| `apps/gm/src/api.ts`, `autosave.ts` | Requests to the library; saving after every change |
+| `apps/library` | C#: question sets on the disk, SQLite, ZIP, and the `/api` used by the interface |
 | `apps/player/src/session.ts` | `Session`: joining, reconnecting, decrypting media |
 | `apps/signaling/src/index.ts` | Worker and the `Room` Durable Object, one per session code |
-| `apps/desktop/MainForm.cs` | Window with WebView2 that serves the built `apps/gm` |
+| `apps/desktop/MainForm.cs` | Window with WebView2, file dialogs, safe closing |
+| `apps/desktop/InterfaceServer.cs` | Answers the interface's requests: files of the built `apps/gm`, and `/api` |
+
+## Question sets
+
+```
+%USERPROFILE%\Snippet-Quiz\<Set-name>\
+  quiz.sqlite     tables info and question; PRAGMA user_version is the format version
+  media\          photos, random names
+```
+
+- The interface calls `fetch("/api/...")`. `InterfaceServer` intercepts these requests inside the application: there is no network port, so other programs cannot reach the library.
+- The editor always saves the whole set in one transaction. The question order is the order of the list.
+- The folder name identifies a set and does not change when the set is renamed.
+- `LibraryApi` checks everything it receives, and an imported database is read, validated and written anew.
+- For a new question type, extend `Question` in `Model.cs`, `QuizFile.cs` (raise the format version; files of other versions are shown as unreadable, as the user agreed not to convert them yet) and `api.ts`.
 
 ## State and views
 

@@ -12,6 +12,7 @@
     "build": "npm run build -w @snippet-quiz/player && npm run build -w @snippet-quiz/gm",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/signaling/tsconfig.json --noEmit",
     "test": "vitest run --dir packages",
+    "test:library": "dotnet test apps/library.tests -nologo -v quiet",
     "build:desktop": "npm run build && dotnet build apps/desktop -c Release -nologo -v quiet",
     "desktop": "npm run build:desktop && dotnet run --project apps/desktop -c Release --no-build",
     "desktop:online": "npm run build -w @snippet-quiz/gm -- --mode online && dotnet build apps/desktop -c Release -nologo -v quiet && dotnet run --project apps/desktop -c Release --no-build",

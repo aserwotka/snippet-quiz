@@ -2,7 +2,7 @@
 // Usage: npm run build && npm run e2e
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 
 // E2E_PLAYER_URL tests a deployed service; the GM's interface must be built with the same address (--mode online).
@@ -33,6 +33,34 @@ async function waitFor(url) {
 }
 const isUp = (url) => fetch(url).then(async (r) => (await r.text()).includes("Snippet Quiz"), () => false);
 
+// The interface normally gets question sets from the Windows application; here the test answers instead.
+const photo = (id, text, answer, points, penalty, x, y, width, height) =>
+  ({ id, type: "photo", name: "", text, answer, points, penalty, photo: `${id}.svg`, crop: { x, y, width, height } });
+const SET = { name: "Testowy", questions: [
+  photo("lighthouse", "Co to za budowla?", "Latarnia morska", 3, 0, 0.44, 0.4, 0.13, 0.16),
+  photo("balloon", "Czym można tak podróżować?", "Balon na ogrzane powietrze", 2, 1, 0.44, 0.7, 0.12, 0.18),
+  photo("saturn", "Fragment czego widać na obrazku?", "Saturn i jego pierścienie", 4, 2, 0.14, 0.5, 0.2, 0.22),
+  { ...photo("draft", "Niedokończone", "", 1, 0, 0, 0, 1, 1), photo: null },
+] };
+async function serveLibrary(page) {
+  await page.route("**/api/**", (route) => {
+    const file = /media\/(\w+)\.svg$/.exec(route.request().url())?.[1];
+    // Edge decodes SVG only through <img>, so the fixtures are converted to PNG beforehand.
+    if (file) return route.fulfill({ contentType: "image/png", body: PHOTOS[file] });
+    if (route.request().url().endsWith("/api/sets")) return route.fulfill({ json: [{ id: "test", name: SET.name, questionCount: 4, readyCount: 3, readable: true }] });
+    return route.fulfill({ json: SET });
+  });
+}
+const PHOTOS = {};
+async function drawPhotos(browser) {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  for (const name of ["lighthouse", "balloon", "saturn"]) {
+    await page.setContent(`<style>body{margin:0}</style>${readFileSync(`e2e/fixtures/${name}.svg`, "utf8")}`);
+    PHOTOS[name] = await page.screenshot();
+  }
+  await page.close();
+}
+
 let browser;
 const errors = [];
 const started = performance.now();
@@ -48,19 +76,25 @@ try {
   step("servers are up");
 
   browser = await chromium.launch({ channel: process.env.E2E_CHANNEL ?? "msedge" });
+  await drawPhotos(browser);
   const open = async (name, url) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
     page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
     page.on("console", (m) => m.type() === "error" && errors.push(`${name}: ${m.text()}`));
+    if (name === "gm") await serveLibrary(page);
     await page.goto(url);
     return page;
   };
   const button = (page, name) => page.getByRole("button", { name, exact: true });
 
   const gm = await open("gm", GM_URL);
-  await button(gm, "Otwórz sesję").click();
+  await gm.getByText("4 pytania, niedokończone: 1").waitFor();
+  await button(gm, "Graj").click();
+  await gm.getByText("zostaną pominięte (1 z 4)").waitFor();
+  await gm.screenshot({ path: "e2e/output/incomplete.png" });
+  await button(gm, "Graj mimo to").click(); // The set has an unfinished question.
   const code = await gm.locator(".room-code").textContent();
   await gm.waitForFunction(() => !document.querySelector("header .error"));
 
@@ -163,13 +197,14 @@ try {
   await button(players[0], "Wróć na stronę główną").click();
   assert.equal(await players[0].locator("[name=code]").inputValue(), "", "a finished game must not be offered again");
   await button(gm, "Wróć na stronę główną").click();
-  await button(gm, "Otwórz sesję").waitFor();
+  await button(gm, "Graj").waitFor();
   await gm.waitForTimeout(1500);
   assert.ok(await players[1].getByText("Koniec gry").isVisible(), "final scores stay after the session is closed");
   assert.equal(await players[1].locator(".banner").count(), 0);
   step("everyone can go back to the start page");
 
-  await button(gm, "Otwórz sesję").click();
+  await button(gm, "Graj").click();
+  await button(gm, "Graj mimo to").click(); // The set has an unfinished question.
   const nextCode = await gm.locator(".room-code").textContent();
   assert.notEqual(nextCode, code);
   await gm.waitForFunction(() => !document.querySelector("header .error"));

@@ -1,21 +1,23 @@
 using System.Diagnostics;
+using Microsoft.VisualBasic.FileIO;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using SnippetQuiz.Library;
 
 namespace SnippetQuiz;
 
 /// <summary>The Game Master's window. It hosts the web interface, which also runs the game and the WebRTC connections.</summary>
-internal sealed class MainForm : Form
+internal sealed class MainForm : Form, IFileDialogs
 {
-    // ".example" is reserved, so the name never leaves this computer. HTTPS is required by WebRTC and encryption APIs.
-    private const string HostName = "snippet-quiz.example";
-    private const string Origin = $"https://{HostName}/";
-
     // The game must keep running while the window is minimised or covered, e.g. by Discord.
     private const string BrowserArguments =
         "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
 
+    private const string ArchiveFilter = "Zestaw pytań (*.zip)|*.zip";
+
     private readonly WebView2 _webView = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(0x14, 0x17, 0x1f) };
+    private bool _mayClose;
+    private bool _closing;
 
     public MainForm()
     {
@@ -54,27 +56,76 @@ internal sealed class MainForm : Form
         var environment = await CoreWebView2Environment.CreateAsync(null, userData, new CoreWebView2EnvironmentOptions(BrowserArguments));
         await _webView.EnsureCoreWebView2Async(environment);
 
+        // Outside Documents, which OneDrive often uploads. Tests use their own folder.
+        var sets = Environment.GetEnvironmentVariable("SNIPPET_QUIZ_LIBRARY")
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Snippet-Quiz");
+        var library = new QuizLibrary(sets, path => Invoke(() =>
+            FileSystem.DeleteDirectory(path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin)));
+
         var core = _webView.CoreWebView2;
-        core.SetVirtualHostNameToFolderMapping(HostName, root, CoreWebView2HostResourceAccessKind.DenyCors);
+        new InterfaceServer(environment, new LibraryApi(library, this), root).Attach(core);
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = Debugger.IsAttached;
         // The window shows only our own interface.
-        core.NavigationStarting += (_, args) => args.Cancel = !args.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase);
+        core.NavigationStarting += (_, args) => args.Cancel = !args.Uri.StartsWith(InterfaceServer.Origin, StringComparison.OrdinalIgnoreCase);
         core.NewWindowRequested += (_, args) => args.Handled = true;
-        core.Navigate($"{Origin}index.html");
+        core.Navigate($"{InterfaceServer.Origin}index.html");
     }
 
-    protected override void OnFormClosing(FormClosingEventArgs e)
+    protected override async void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e);
-        if (e.CloseReason != CloseReason.UserClosing || _webView.CoreWebView2 is null) return;
-        var answer = MessageBox.Show(this, "Zamknąć grę? Trwająca sesja zostanie zakończona.", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-        e.Cancel = answer != DialogResult.Yes;
+        // Windows does not wait for us when it shuts down. Every other way of closing must not lose changes.
+        if (_mayClose || e.CloseReason is CloseReason.WindowsShutDown or CloseReason.ApplicationExitCall || _webView.CoreWebView2 is null) return;
+        // Asking the interface takes a moment, so the window closes in a second step.
+        e.Cancel = true;
+        if (_closing) return;
+        _closing = true;
+        try
+        {
+            if (await ReadStateAsync("session") == "open" && !Confirm("Zamknąć grę? Trwająca sesja zostanie zakończona.")) return;
+            for (var i = 0; i < 50 && await ReadStateAsync("unsaved") == "yes"; i++) await Task.Delay(100);
+            if (await ReadStateAsync("unsaved") != "" && !Confirm("Ostatnie zmiany nie zostały zapisane. Zamknąć mimo to?")) return;
+            _mayClose = true;
+        }
+        catch (Exception error)
+        {
+            // The interface does not respond: the user must still be able to leave.
+            Debug.WriteLine(error);
+            _mayClose = true;
+        }
+        finally
+        {
+            _closing = false;
+        }
+        Close();
     }
+
+    /// <summary>Reads a data attribute that the interface sets on the root element.</summary>
+    private async Task<string> ReadStateAsync(string name) =>
+        (await _webView.CoreWebView2.ExecuteScriptAsync($"document.documentElement.dataset.{name} || ''")).Trim('"');
+
+    private bool Confirm(string question) =>
+        MessageBox.Show(this, question, Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+
+    Task<string?> IFileDialogs.ChooseExportPathAsync(string suggestedName) => ChooseAsync(() => new SaveFileDialog
+    {
+        Title = "Eksportuj zestaw", FileName = suggestedName, Filter = ArchiveFilter, DefaultExt = "zip",
+    });
+
+    Task<string?> IFileDialogs.ChooseImportFileAsync() => ChooseAsync(() => new OpenFileDialog { Title = "Importuj zestaw", Filter = ArchiveFilter });
+
+    /// <summary>Called from a background thread. A dialog must not be opened directly inside a WebView2 event.</summary>
+    private Task<string?> ChooseAsync(Func<FileDialog> create) => InvokeAsync(() =>
+    {
+        using var dialog = create();
+        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
+    });
 
     private void Fail(string message)
     {
         MessageBox.Show(this, message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        _mayClose = true;
         Application.Exit();
     }
 }

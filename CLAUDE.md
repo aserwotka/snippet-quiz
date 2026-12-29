@@ -22,8 +22,9 @@ Keep them up to date in the same change as the code. When documentation and code
 ```sh
 npm run typecheck
 npm test
+npm run test:library                             # after changes in apps/library
 npm run build && npm run e2e                     # whole game, 8 players in Microsoft Edge
-npm run build:desktop && npm run e2e:desktop     # after changes in apps/desktop; opens a window
+npm run build:desktop && npm run e2e:desktop     # after changes in apps/desktop, apps/library or the editor; opens windows
 ```
 
 `npm run e2e` tests the built files, so always build first. Do not stop a signalling service the user has running on port 8787; `e2e` reuses it.

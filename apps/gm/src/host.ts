@@ -2,7 +2,7 @@ import {
   CLOSE_CODE_TAKEN, Game, Peer, ROOM_CODE_LENGTH, openSignal, parseToGm, randomCode,
   type SignalData, type SignalSocket, type ToGm, type ToPlayer,
 } from "@snippet-quiz/shared";
-import type { Prepared } from "./samples.ts";
+import type { Prepared } from "./questions.ts";
 
 export const SIGNALING_URL: string = import.meta.env.VITE_SIGNALING_URL ?? "http://localhost:8787";
 const RETRY_MS = 2000;

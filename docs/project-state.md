@@ -6,22 +6,20 @@ Last updated: 2026-12-29. Stage: prototype, on the `prototype` branch.
 
 ## Where we left off
 
-- The prototype is complete and deployed. The user has tried it as the GM and asked for small changes, all of them done.
-- The user joined the deployed game from a phone: Chrome worked; Opera blocked WebRTC and showed the intended advice, and the GM saw the failed attempt.
-- No game with friends has been played yet.
-- **Next: the quiz editor** (proposed, the user has not confirmed it yet). Start by agreeing on its scope: where question sets are stored on disk, how sets are listed and opened, how a photo fragment is selected, and what is needed before the first usable version.
-- The editor is the first feature that needs C#: files and SQLite, and a bridge between the interface and `apps/desktop`. None of this exists yet.
+- The prototype is deployed, and the user joined a game from a phone in Chrome. No game with friends has been played yet.
+- The first version of the quiz editor (photo questions, export, import) is built and tested automatically. The user is trying it and sending remarks.
+- Next: remarks on the editor, then video and audio.
 
 ## Overview
 
 | Area | State |
 |---|---|
 | Session with a code, joining, returning with a key | works |
-| Voice questions with photos | works, 3 built-in sample questions |
+| Voice questions with photos | works |
 | Direct connections and encrypted media | works |
 | Signalling service and player page | deployed on Cloudflare; the automated game passes through it |
 | Joining over the internet | works from a phone in Chrome; a game with several real players not tested yet |
-| Quiz editor, question sets, import and export | not started |
+| Quiz editor for photo questions, export and import | works |
 | Video and audio questions | not started |
 | Multiple choice questions | not started |
 | Saving and loading sessions | not started |
@@ -35,8 +33,17 @@ Last updated: 2026-12-29. Stage: prototype, on the `prototype` branch.
 
 ## What works today
 
+### Question sets
+- The start page lists the sets: play, edit, export, remove; create and import.
+- Sets are folders in `%USERPROFILE%\Snippet-Quiz`. Folder names have no spaces.
+- A question has a photo with a selected rectangle, a text, an answer, points and a penalty, and optionally a name that only the GM sees in the list. Unfinished questions are kept but left out of the game; the GM is warned about them before playing.
+- A photo is copied into the set, reduced to 1920 px on the longer side with its proportions kept. The original file is only read.
+- Changes are saved automatically, also when the window is closed right after a change.
+- A set is exported to one ZIP file. An imported set is always added as a new one.
+- A removed set goes to the Windows recycle bin. Replaced photos stay in the set's folder but are not exported.
+
 ### Session
-- The GM opens a session and gets a 5-character code and a link for the players.
+- The GM starts a session from a set and gets a 5-character code and a link for the players.
 - In the lobby the GM sets the countdown (1-10 s, default 3) and the lockout after a wrong answer (0-60 s, default 5).
 - The countdown runs before every question.
 - The GM sees a preview of the players' screen, the question, the full answer, the scores, and who has already downloaded the next question.
@@ -65,7 +72,6 @@ Last updated: 2026-12-29. Stage: prototype, on the `prototype` branch.
 
 | Type | Prepared by the GM | Question shown to players | Answer shown to players |
 |---|---|---|---|
-| Photo | photo, selected fragment (or the whole photo), question, answer | fragment and question text | whole photo and text |
 | Video / audio | answer fragment and question fragment on the timeline (may be the same), answer text | question fragment | answer fragment and text |
 | Multiple choice | media as above, 2-6 options, one correct | media, question and options | answer media and the correct option highlighted |
 
@@ -77,7 +83,6 @@ Last updated: 2026-12-29. Stage: prototype, on the `prototype` branch.
 - Points are a list by order of correct answers, e.g. 4-2-1-0. Further players get the last value.
 
 ### Scoring
-- Points and penalties are set per question. The default penalty is 0.
 - Before a session the GM can review the questions and change their scoring. The change is saved in the session, not in the question set.
 
 ### Sessions
@@ -86,12 +91,11 @@ Last updated: 2026-12-29. Stage: prototype, on the `prototype` branch.
 - A session can be saved to the GM's disk and loaded later. Players return with their keys.
 
 ### Data
-- **Question set:** a folder with a SQLite database and trimmed, compressed media, exported and imported as a single ZIP file. It contains no session information.
 - **Session:** a separate SQLite file with players, scores, scoring changes, used questions and references to question sets.
 
 ## Next steps
 
-1. Quiz editor for photo questions, question sets, export and import.
+1. Remarks on the quiz editor.
 2. Video and audio with FFmpeg.
 3. Multiple choice questions.
 4. Saved sessions, several question sets, scoring review.

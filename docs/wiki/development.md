@@ -14,8 +14,9 @@ Windows, Node.js 26, .NET 10 SDK, Microsoft Edge (tests), WebView2 Runtime. FFmp
 | `npm run build` | Builds `apps/player` and `apps/gm` |
 | `npm run build:desktop` | The above plus the C# application |
 | `npm run typecheck`, `npm test` | Types; game rules |
+| `npm run test:library` | C# library: files, database, ZIP |
 | `npm run e2e` | Whole game in Edge; screenshots in `e2e/output` |
-| `npm run e2e:desktop` | The Windows application with one player, minimised; needs port 8787 free |
+| `npm run e2e:desktop` | The Windows application: editor, restart, export, import, recycle bin, game while minimised |
 
 In PowerShell with script execution disabled, use `npm.cmd` instead of `npm`.
 
@@ -30,6 +31,10 @@ The GM's interface connects to `VITE_SIGNALING_URL`, set at build time; the defa
 - **HTTPS in the WebView.** WebRTC and encryption need a secure origin, hence the virtual host `https://snippet-quiz.example`.
 - **WebView2 package** references its WPF control even in a Windows Forms project; the project file removes it.
 - **Attaching Playwright to WebView2** before its first navigation leaves a dead page object. `e2e/desktop.mjs` waits for the address first.
+- **Closing the window.** WinForms reports `UserClosing` only for the X button; other programs cause `TaskManagerClosing`. `MainForm` waits for unsaved changes in both cases.
+- **Blob bodies.** WebView2 may not pass a `Blob` request body to the application, so `api.ts` sends an `ArrayBuffer`.
+- **Tests and the user's sets.** `SNIPPET_QUIZ_LIBRARY` points the application to another folder. Automated tests must always set it. They leave their folders in `e2e/output` and in the build output, both ignored by git.
+- **Testing while the application is open.** Its files are locked, so build elsewhere with `dotnet build apps/desktop -c Release -o <folder>` and set `SNIPPET_QUIZ_EXE` for `e2e:desktop`.
 - **LF/CRLF warnings** from git on Windows are harmless.
 
 ## Deployment

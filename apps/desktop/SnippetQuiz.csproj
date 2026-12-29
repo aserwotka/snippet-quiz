@@ -11,6 +11,9 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\library\SnippetQuiz.Library.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- The interface is built separately: npm run build -->
     <Content Include="..\gm\dist\**" LinkBase="wwwroot" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
