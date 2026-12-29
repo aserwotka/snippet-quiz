@@ -88,10 +88,12 @@ export class Peer {
     if (this.control.readyState === "open") this.control.send(JSON.stringify(message));
   }
 
-  /** Items are sent one after another, in the order of calls. */
-  sendMedia(id: string, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
-    return (this.sending = this.sending.then(async () => {
+  /** Items are loaded and sent one after another, in the order of calls. */
+  sendMedia(id: string, load: () => Promise<Uint8Array<ArrayBuffer>>): Promise<void> {
+    const job = this.sending.then(async () => {
       const ch = this.mediaChannel;
+      if (ch.readyState !== "open") return;
+      const bytes = await load();
       if (ch.readyState !== "open") return;
       ch.send(JSON.stringify({ id, size: bytes.length } satisfies MediaHeader));
       for (let at = 0; at < bytes.length; at += CHUNK) {
@@ -99,7 +101,10 @@ export class Peer {
         if (ch.readyState !== "open") return;
         ch.send(bytes.subarray(at, at + CHUNK));
       }
-    }));
+    });
+    // One missing item must not stop the following ones.
+    this.sending = job.catch(() => {});
+    return job;
   }
 
   private drained() {

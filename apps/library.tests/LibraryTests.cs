@@ -20,10 +20,11 @@ public sealed class LibraryTests : IFileDialogs
 
     Task<string?> IFileDialogs.ChooseExportPathAsync(string suggestedName) => Task.FromResult(_chosenFile);
     Task<string?> IFileDialogs.ChooseImportFileAsync() => Task.FromResult(_chosenFile);
+    Task<string?> IFileDialogs.ChooseMediaFileAsync() => Task.FromResult(_chosenFile);
 
     private static Stream Bytes(string text) => new MemoryStream(Encoding.UTF8.GetBytes(text));
     private static Question Photo(string id, string? photo) =>
-        new(id, Question.PhotoType, "Pytanie o grę", "Co to?", "Zażółć", 3, 1, photo, new Crop(0.1, 0.2, 0.3, 0.4));
+        new(id, Question.PhotoType, "Pytanie o grę", "Co to?", "Zażółć", 3, 1, photo, new Crop(0.1, 0.2, 0.3, 0.4), null);
 
     private (string Id, string Photo) CreateSample(string name = "Filmy i gry")
     {
@@ -144,7 +145,8 @@ public sealed class LibraryTests : IFileDialogs
     [Fact]
     public async Task ApiCoversTheWholeEditingCycle()
     {
-        var api = new LibraryApi(_library, this);
+        using var sources = new MediaSources(Path.Combine(_folder, "temp"));
+        var api = new LibraryApi(_library, sources, this);
         async Task<(int Status, JsonElement Body)> Call(string method, string path, string body = "", string? type = null)
         {
             var response = await api.HandleAsync(method, path, type, Bytes(body));
@@ -157,7 +159,7 @@ public sealed class LibraryTests : IFileDialogs
         var photo = (await Call("POST", $"{url}/media", "data", "image/webp")).Body.GetProperty("name").GetString();
         const string crop = """{"x":0,"y":0,"width":1,"height":1}""";
         string Set(string photoJson, string name = "Nowa") =>
-            $$"""{"name":"{{name}}","questions":[{"id":"q1","type":"photo","name":"N","text":"T","answer":"A","points":2,"penalty":0,"photo":{{photoJson}},"crop":{{crop}}}]}""";
+            $$"""{"name":"{{name}}","questions":[{"id":"q1","type":"photo","name":"N","text":"T","answer":"A","points":2,"penalty":0,"photo":{{photoJson}},"crop":{{crop}},"clip":null}]}""";
         Assert.Equal(204, (await Call("PUT", url, Set($"\"{photo}\""))).Status);
         var media = await api.HandleAsync("GET", $"{url}/media/{photo}", null, Stream.Null);
         Assert.Equal("image/webp", media.ContentType);

@@ -7,10 +7,12 @@ namespace SnippetQuiz.Library;
 internal static partial class QuizFile
 {
     public const string FileName = "quiz.sqlite";
-    private const int FormatVersion = 2;
+    private const int FormatVersion = 3;
+    // Version 2 had only photos. It is read as it is and becomes version 3 with the next save.
+    private const int PhotoOnlyVersion = 2;
     private const int MaxQuestions = 1000;
 
-    [GeneratedRegex(@"\A[A-Za-z0-9]{1,64}\.(webp|png|jpg)\z")]
+    [GeneratedRegex(@"\A[A-Za-z0-9]{1,64}\.(webp|png|jpg|mp4|m4a)\z")]
     private static partial Regex MediaName();
 
     [GeneratedRegex(@"\A[A-Za-z0-9-]{1,64}\z")]
@@ -31,11 +33,19 @@ internal static partial class QuizFile
         foreach (var q in set.Questions)
         {
             Require(q?.Id is not null && QuestionId().IsMatch(q.Id), "Invalid question id");
-            Require(q!.Type == Question.PhotoType, "Unknown question type");
+            Require(q!.Type is Question.PhotoType or Question.VideoType or Question.AudioType, "Unknown question type");
+            Require(q.Type == Question.PhotoType ? q.Clip is null : q.Photo is null && q.Clip is not null, "Media do not match the question type");
+            if (q.Clip is { } clip)
+            {
+                var extension = q.Type == Question.VideoType ? ".mp4" : ".m4a";
+                foreach (var f in new[] { clip.Question, clip.Answer })
+                    Require(f?.File is not null && IsMediaName(f.File) && f.File.EndsWith(extension, StringComparison.Ordinal) && f.Start >= 0 && f.End > f.Start, "Invalid fragment");
+                Require(clip.Source is null or { Length: <= 1000 }, "Path too long");
+            }
             Require(q.Name is { Length: <= 100 }, "Question name too long");
             Require(q.Text is { Length: <= 500 } && q.Answer is { Length: <= 500 }, "Text too long");
             Require(q.Points is >= 0 and <= 1000 && q.Penalty is >= 0 and <= 1000, "Points out of range");
-            Require(q.Photo is null || IsMediaName(q.Photo), "Invalid photo name");
+            Require(q.Photo is null || IsMediaName(q.Photo) && Path.GetExtension(q.Photo) is ".webp" or ".png" or ".jpg", "Invalid photo name");
             Require(q.Crop is { X: >= 0, Y: >= 0, Width: > 0, Height: > 0 } c && c.X + c.Width <= 1.0001 && c.Y + c.Height <= 1.0001, "Invalid crop");
         }
     }
@@ -56,23 +66,27 @@ internal static partial class QuizFile
         CheckVersion(db, allowEmpty: true);
         using var transaction = db.BeginTransaction();
         Execute(db, $"""
-            CREATE TABLE IF NOT EXISTS info (name TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS question (
+            DROP TABLE IF EXISTS info;
+            DROP TABLE IF EXISTS question;
+            CREATE TABLE info (name TEXT NOT NULL);
+            CREATE TABLE question (
                 position INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, type TEXT NOT NULL, name TEXT NOT NULL,
                 text TEXT NOT NULL, answer TEXT NOT NULL, points INTEGER NOT NULL, penalty INTEGER NOT NULL,
-                photo TEXT, crop_x REAL NOT NULL, crop_y REAL NOT NULL, crop_width REAL NOT NULL, crop_height REAL NOT NULL);
-            DELETE FROM info;
-            DELETE FROM question;
+                photo TEXT, crop_x REAL NOT NULL, crop_y REAL NOT NULL, crop_width REAL NOT NULL, crop_height REAL NOT NULL,
+                question_file TEXT, question_start REAL, question_end REAL,
+                answer_file TEXT, answer_start REAL, answer_end REAL, source TEXT);
             PRAGMA user_version = {FormatVersion};
             """);
         Execute(db, "INSERT INTO info VALUES ($name)", ("$name", set.Name.Trim()));
         for (var i = 0; i < set.Questions.Count; i++)
         {
             var q = set.Questions[i];
-            Execute(db, "INSERT INTO question VALUES ($position,$id,$type,$name,$text,$answer,$points,$penalty,$photo,$x,$y,$w,$h)",
+            Execute(db, "INSERT INTO question VALUES ($position,$id,$type,$name,$text,$answer,$points,$penalty,$photo,$x,$y,$w,$h,$qf,$qs,$qe,$af,$as,$ae,$source)",
                 ("$position", i), ("$id", q.Id), ("$type", q.Type), ("$name", q.Name), ("$text", q.Text), ("$answer", q.Answer),
-                ("$points", q.Points), ("$penalty", q.Penalty), ("$photo", (object?)q.Photo ?? DBNull.Value),
-                ("$x", q.Crop.X), ("$y", q.Crop.Y), ("$w", q.Crop.Width), ("$h", q.Crop.Height));
+                ("$points", q.Points), ("$penalty", q.Penalty), ("$photo", q.Photo),
+                ("$x", q.Crop.X), ("$y", q.Crop.Y), ("$w", q.Crop.Width), ("$h", q.Crop.Height),
+                ("$qf", q.Clip?.Question.File), ("$qs", q.Clip?.Question.Start), ("$qe", q.Clip?.Question.End),
+                ("$af", q.Clip?.Answer.File), ("$as", q.Clip?.Answer.Start), ("$ae", q.Clip?.Answer.End), ("$source", q.Clip?.Source));
         }
         transaction.Commit();
     }
@@ -83,20 +97,25 @@ internal static partial class QuizFile
         try
         {
             using var db = Open(path, SqliteOpenMode.ReadOnly);
-            CheckVersion(db, allowEmpty: false);
+            var version = CheckVersion(db, allowEmpty: false);
             using var info = db.CreateCommand();
             info.CommandText = "SELECT name FROM info";
             var name = info.ExecuteScalar() as string ?? "";
             using var command = db.CreateCommand();
             command.CommandText = $"""
-                SELECT id, type, name, text, answer, points, penalty, photo, crop_x, crop_y, crop_width, crop_height
+                SELECT id, type, name, text, answer, points, penalty, photo, crop_x, crop_y, crop_width, crop_height,
+                    {(version == PhotoOnlyVersion ? "NULL" : "question_file, question_start, question_end, answer_file, answer_start, answer_end, source")}
                 FROM question ORDER BY position LIMIT {MaxQuestions + 1}
                 """;
             using var row = command.ExecuteReader();
             var questions = new List<Question>();
             while (row.Read())
                 questions.Add(new Question(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetInt32(5), row.GetInt32(6),
-                    row.IsDBNull(7) ? null : row.GetString(7), new Crop(row.GetDouble(8), row.GetDouble(9), row.GetDouble(10), row.GetDouble(11))));
+                    row.IsDBNull(7) ? null : row.GetString(7), new Crop(row.GetDouble(8), row.GetDouble(9), row.GetDouble(10), row.GetDouble(11)),
+                    row.IsDBNull(12) ? null : new Clip(
+                        new Fragment(row.GetString(12), row.GetDouble(13), row.GetDouble(14)),
+                        new Fragment(row.GetString(15), row.GetDouble(16), row.GetDouble(17)),
+                        row.IsDBNull(18) ? null : row.GetString(18))));
             var set = new QuizSet(name, questions);
             Validate(set);
             return set;
@@ -107,20 +126,21 @@ internal static partial class QuizFile
         }
     }
 
-    private static void CheckVersion(SqliteConnection db, bool allowEmpty)
+    private static long CheckVersion(SqliteConnection db, bool allowEmpty)
     {
         using var command = db.CreateCommand();
         command.CommandText = "PRAGMA user_version";
         var version = (long)command.ExecuteScalar()!;
-        if (version != FormatVersion && !(allowEmpty && version == 0))
+        if (version is not (FormatVersion or PhotoOnlyVersion) && !(allowEmpty && version == 0))
             throw new InvalidQuizException($"Unsupported format version {version}");
+        return version;
     }
 
-    private static void Execute(SqliteConnection db, string sql, params (string Name, object Value)[] parameters)
+    private static void Execute(SqliteConnection db, string sql, params (string Name, object? Value)[] parameters)
     {
         using var command = db.CreateCommand();
         command.CommandText = sql;
-        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
+        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value ?? DBNull.Value);
         command.ExecuteNonQuery();
     }
 }

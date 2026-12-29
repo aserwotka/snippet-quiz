@@ -5,7 +5,7 @@ namespace SnippetQuiz.Library;
 /// <summary>
 /// All question sets of the Game Master. Every set is a folder with a database and a media subfolder,
 /// so it can be copied or backed up as it is. The library never erases the user's files: a removed set goes
-/// to the recycle bin, and replaced photos stay in the media folder (they are left out of an export).
+/// to the recycle bin, and replaced media stay in the media folder (they are left out of an export).
 /// </summary>
 /// <param name="recycle">Moves a folder to the recycle bin.</param>
 public sealed class QuizLibrary(string root, Action<string> recycle)
@@ -88,13 +88,17 @@ public sealed class QuizLibrary(string root, Action<string> recycle)
         {
             var set = QuizFile.Read(DatabasePath(id));
             var unfinished = destination + ".part";
+            // A new database, because the original one may contain paths of files on this computer.
+            var database = Path.GetTempFileName();
+            QuizFile.Write(database, WithoutSources(set));
             using (var zip = new ZipArchive(new FileStream(unfinished, FileMode.Create), ZipArchiveMode.Create))
             {
-                zip.CreateEntryFromFile(DatabasePath(id), QuizFile.FileName);
-                // Photos are already compressed.
-                foreach (var photo in PhotosOf(set))
-                    zip.CreateEntryFromFile(Path.Combine(Folder(id), MediaFolder, photo), $"{MediaFolder}/{photo}", CompressionLevel.NoCompression);
+                zip.CreateEntryFromFile(database, QuizFile.FileName);
+                // Media are already compressed.
+                foreach (var file in FilesOf(set))
+                    zip.CreateEntryFromFile(Path.Combine(Folder(id), MediaFolder, file), $"{MediaFolder}/{file}", CompressionLevel.NoCompression);
             }
+            File.Delete(database);
             // The user has confirmed replacing an existing file in the save dialog.
             File.Move(unfinished, destination, overwrite: true);
         }
@@ -113,15 +117,15 @@ public sealed class QuizLibrary(string root, Action<string> recycle)
                 using var zip = ZipFile.OpenRead(archive);
                 ZipArchiveEntry Entry(string name) => zip.GetEntry(name) ?? throw new InvalidQuizException($"Missing file: {name}");
 
-                var set = ReadDatabase(Entry(QuizFile.FileName));
-                var photos = PhotosOf(set).ToDictionary(photo => photo, photo => Entry($"{MediaFolder}/{photo}"));
+                var set = WithoutSources(ReadDatabase(Entry(QuizFile.FileName)));
+                var files = FilesOf(set).ToDictionary(file => file, file => Entry($"{MediaFolder}/{file}"));
                 // Everything is checked before the first file is written. .NET never unpacks more than the declared length.
-                if (photos.Values.Any(p => p.Length > MaxMediaBytes) || photos.Values.Sum(p => p.Length) > MaxImportBytes)
+                if (files.Values.Any(f => f.Length > MaxMediaBytes) || files.Values.Sum(f => f.Length) > MaxImportBytes)
                     throw new InvalidQuizException("File too large");
 
                 set = set with { Name = FreeName(set.Name) };
                 var id = CreateFolder(set.Name);
-                foreach (var (photo, entry) in photos) entry.ExtractToFile(Path.Combine(root, id, MediaFolder, photo));
+                foreach (var (file, entry) in files) entry.ExtractToFile(Path.Combine(root, id, MediaFolder, file));
                 // Written last: without a database the folder is not a set, so an interrupted import is never listed.
                 QuizFile.Write(DatabasePath(id), set);
                 return Summarize(id);
@@ -148,7 +152,10 @@ public sealed class QuizLibrary(string root, Action<string> recycle)
         }
     }
 
-    private static IEnumerable<string> PhotosOf(QuizSet set) => set.Questions.Select(q => q.Photo).OfType<string>().Distinct();
+    private static IEnumerable<string> FilesOf(QuizSet set) => set.Questions.SelectMany(q => q.Files()).Distinct();
+
+    private static QuizSet WithoutSources(QuizSet set) =>
+        set with { Questions = [.. set.Questions.Select(q => q.Clip is null ? q : q with { Clip = q.Clip with { Source = null } })] };
 
     private QuizSetSummary Summarize(string id)
     {

@@ -1,6 +1,6 @@
 # Decisions
 
-Status as of 2026-12-29.
+Status as of 2026-12-30.
 
 | Decision | Reason |
 |---|---|
@@ -16,7 +16,10 @@ Status as of 2026-12-29.
 | The whole photo is stored with the position of the fragment | The selection can be corrected later. Players still receive a separate, cut image |
 | Requests intercepted in WebView2 instead of a local web server | No open port, and the interface uses ordinary `fetch` |
 | The library never erases files permanently | A mistake must not destroy the user's work; the cost is some disk space |
-| Old set formats are not converted | The user agreed while the prototype has no valuable sets. Ask again before the next format change |
+| Version 1 of the set format is not read, later ones are | The user agreed to drop version 1. Version 2 contains real sets, so it is upgraded with the next save |
+| Fragments are cut when chosen, not during the game | Players get small files in one format, and the original may be moved |
+| H.264 and AAC in MP4, at most 720p, 30 fps, 2 Mb/s | Works in all browsers; the GM's upload is shared by 8 players |
+| FFmpeg as a separate program | Reads practically every format; looked up in the folder `ffmpeg` next to the application, then in PATH |
 | Unfinished questions are skipped after a warning | A half-prepared set can still be played |
 | MIT licence | Chosen by the user |
 

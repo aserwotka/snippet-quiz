@@ -2,25 +2,24 @@
 
 What the application does today, and what has been agreed but not built yet. This is a living document: plans may change, and it is updated together with the code. Reasons behind the choices are in the [wiki](wiki/decisions.md).
 
-Last updated: 2026-12-29. Stage: prototype, on the `prototype` branch.
+Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 
 ## Where we left off
 
-- The prototype is deployed, and the user joined a game from a phone in Chrome. No game with friends has been played yet.
-- The quiz editor for photo questions is built. The user tried it with their own photos, and the first remarks are done: question names, a wider list with the add button always visible, a warning about unfinished questions.
-- Next: either a trial game with friends or video and audio. The user was asked which comes first and has not decided yet.
+- First real game on 2026-12-29/30: the GM and 2 players over the internet, photo questions. Everything worked, except the editor slowing down while a selection was dragged; the cause (constant saving) is fixed.
+- Video and audio questions are built, and all automated tests pass. They need a deployment, because the player page and the protocol changed: an application and a player page from before and after 2026-12-30 do not work together.
+- Next: the user's remarks on films, then multiple choice questions.
 
 ## Overview
 
 | Area | State |
 |---|---|
 | Session with a code, joining, returning with a key | works |
-| Voice questions with photos | works |
+| Voice questions with photos, films and sounds | works; films not yet played over the internet |
 | Direct connections and encrypted media | works |
 | Signalling service and player page | deployed on Cloudflare; the automated game passes through it |
-| Joining over the internet | works from a phone in Chrome; a game with several real players not tested yet |
-| Quiz editor for photo questions, export and import | works |
-| Video and audio questions | not started |
+| Joining over the internet | works; played with 2 real players, not yet with more |
+| Quiz editor, export and import | works |
 | Multiple choice questions | not started |
 | Saving and loading sessions | not started |
 
@@ -36,11 +35,12 @@ Last updated: 2026-12-29. Stage: prototype, on the `prototype` branch.
 ### Question sets
 - The start page lists the sets: play, edit, export, remove; create and import.
 - Sets are folders in `%USERPROFILE%\Snippet-Quiz`. Folder names have no spaces.
-- A question has a photo with a selected rectangle, a text, an answer, points and a penalty, and optionally a name that only the GM sees in the list. Unfinished questions are kept but left out of the game; the GM is warned about them before playing.
+- A question has a photo with a selected rectangle, or fragments of a film or a recording, and a text, an answer, points and a penalty, and optionally a name that only the GM sees in the list. Unfinished questions are kept but left out of the game; the GM is warned about them before playing.
 - A photo is copied into the set, reduced to 1920 px on the longer side with its proportions kept. The original file is only read.
+- For a film or a recording the GM chooses a question fragment and an answer fragment, or one for both, each up to 120 s. They are cut out, reduced to at most 720p and stored in the set. They can be changed later while the original file is in its place.
 - Changes are saved automatically, also when the window is closed right after a change.
 - A set is exported to one ZIP file. An imported set is always added as a new one.
-- A removed set goes to the Windows recycle bin. Replaced photos stay in the set's folder but are not exported.
+- A removed set goes to the Windows recycle bin. Replaced photos and fragments stay in the set's folder but are not exported.
 
 ### Session
 - The GM starts a session from a set and gets a 5-character code and a link for the players.
@@ -65,6 +65,7 @@ Last updated: 2026-12-29. Stage: prototype, on the `prototype` branch.
 2. While a player is answering, everyone else's buzzer is greyed out. There is no queue.
 3. The GM marks the answer. A correct one scores and reveals the answer. A wrong one subtracts the penalty, if any, and locks out only that player for a while; the others can buzz immediately.
 4. The GM can reveal the answer at any time.
+5. A film or a sound starts by itself, stops while someone is answering and continues after a wrong answer. The GM can play it again. Everyone sets their own volume.
 
 ## Agreed, not built yet
 
@@ -72,7 +73,6 @@ Last updated: 2026-12-29. Stage: prototype, on the `prototype` branch.
 
 | Type | Prepared by the GM | Question shown to players | Answer shown to players |
 |---|---|---|---|
-| Video / audio | answer fragment and question fragment on the timeline (may be the same), answer text | question fragment | answer fragment and text |
 | Multiple choice | media as above, 2-6 options, one correct | media, question and options | answer media and the correct option highlighted |
 
 ### Multiple choice rules
@@ -95,16 +95,15 @@ Last updated: 2026-12-29. Stage: prototype, on the `prototype` branch.
 
 ## Next steps
 
-1. Video and audio with FFmpeg.
-2. Multiple choice questions.
-3. Saved sessions, several question sets, scoring review.
+1. Multiple choice questions.
+2. Saved sessions, several question sets, scoring review.
 
-At any time: a game over the internet with real players. Merge `prototype` into `main` when the user decides it is ready, e.g. after that game.
+At any time: a game with films and more players. Before giving the application to other people: include FFmpeg with it (now it must be installed separately). Merge `prototype` into `main` when the user decides it is ready, e.g. after that game.
 
 ## Open questions
 
-- Size of question sets. Estimates, not measured: 0.2-0.5 MB per photo, about 10 MB per 30 s of 720p video, so 100 video questions may take 1 GB.
+- Size of question sets. Estimates, not measured: 0.2-0.5 MB per photo. Films are limited to about 2 Mb/s, so at most 8 MB per 30 s.
 - Speed with large media and 8 players at the same time.
-- Connection with players on home internet.
+- Whether everyone can connect: 2 players could, more have not tried.
 - If media are too slow for a GM's upload: an encrypted media pack downloaded before the game.
 - If direct connections fail for some players: a TURN relay.

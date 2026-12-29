@@ -1,4 +1,4 @@
-import { encryptMedia, randomCode, type VoiceQuestion } from "@snippet-quiz/shared";
+import { encryptMedia, newMediaKey, randomCode, type MediaKind, type MediaRef, type VoiceQuestion } from "@snippet-quiz/shared";
 import { isReady, mediaUrl, type Crop, type QuizSet } from "./api.ts";
 
 const MAX_STORED_SIDE = 1920;
@@ -24,35 +24,67 @@ export async function shrinkPhoto(file: Blob): Promise<Blob> {
   try { return await render(image, { x: 0, y: 0, width: 1, height: 1 }, MAX_STORED_SIDE, 1); } finally { image.close(); }
 }
 
+type Load = () => Promise<Uint8Array<ArrayBuffer>>;
+
 export interface Prepared {
   questions: VoiceQuestion[];
-  /** Encrypted items, as sent to players. */
-  media: Map<string, Uint8Array<ArrayBuffer>>;
-  /** Plain items for the Game Master's own screen. */
+  /** Loads encrypted items, as sent to players. */
+  media: Map<string, Load>;
+  /** Addresses of plain items for the Game Master's own screen. */
   urls: Map<string, string>;
 }
+
+// The current and the next question, two items each.
+const KEPT_IN_MEMORY = 4;
 
 /** Turns the finished questions of a set into a game. */
 export async function prepareGame(setId: string, set: QuizSet): Promise<Prepared> {
   const media: Prepared["media"] = new Map(), urls: Prepared["urls"] = new Map();
-  const add = async (blob: Blob) => {
+  const recent = new Map<string, ReturnType<Load>>();
+
+  /** Films stay on the disk until they are needed; then all players share one encrypted copy. */
+  const add = (kind: MediaKind, url: string, read: () => Promise<Blob>): MediaRef => {
     // Random ids: nothing about the content may leak before it is shown.
-    const id = randomCode(12);
-    const { key, bytes } = await encryptMedia(blob);
-    media.set(id, bytes);
-    urls.set(id, URL.createObjectURL(blob));
-    return { id, key };
+    const id = randomCode(12), key = newMediaKey();
+    media.set(id, () => {
+      const known = recent.get(id);
+      if (known) return known;
+      const loading = read().then(async (blob) => (await encryptMedia(blob, key)).bytes);
+      loading.catch(() => recent.delete(id));
+      recent.set(id, loading);
+      if (recent.size > KEPT_IN_MEMORY) recent.delete(recent.keys().next().value!);
+      return loading;
+    });
+    urls.set(id, url);
+    return { id, key, kind };
   };
+  const addBlob = (blob: Blob) => add("photo", URL.createObjectURL(blob), async () => blob);
+  const read = async (name: string, headers?: HeadersInit) => {
+    const response = await fetch(mediaUrl(setId, name), { headers });
+    if (!response.ok) throw new Error(`Missing media ${name}`);
+    return response.blob();
+  };
+
   const questions: VoiceQuestion[] = [];
   // One at a time, so that large sets do not decode all photos at once.
-  for (const { text, answer, points, penalty, photo, crop } of set.questions.filter(isReady)) {
-    const response = await fetch(mediaUrl(setId, photo!));
-    if (!response.ok) throw new Error(`Missing photo ${photo}`);
-    const whole = await response.blob();
+  for (const { type, text, answer, points, penalty, photo, crop, clip } of set.questions.filter(isReady)) {
+    if (clip) {
+      const kind = type;
+      const addClip = async (file: string) => {
+        await read(file, { Range: "bytes=0-0" }); // A missing file is reported before the game, not during it.
+        return add(kind, mediaUrl(setId, file), () => read(file));
+      };
+      const questionMedia = await addClip(clip.question.file);
+      // Sent once when both are the same fragment.
+      const answerMedia = clip.answer.file === clip.question.file ? questionMedia : await addClip(clip.answer.file);
+      questions.push({ text, answer, points, penalty, questionMedia, answerMedia });
+      continue;
+    }
+    const whole = await read(photo!);
     const image = await createImageBitmap(whole);
     const fragment = await render(image, crop, MAX_FRAGMENT_SIDE, 4);
     image.close();
-    questions.push({ text, answer, points, penalty, questionMedia: await add(fragment), answerMedia: await add(whole) });
+    questions.push({ text, answer, points, penalty, questionMedia: addBlob(fragment), answerMedia: addBlob(whole) });
   }
   return { questions, media, urls };
 }

@@ -5,3 +5,4 @@ export * from "./ids.ts";
 export * from "./signaling.ts";
 export * from "./peer.ts";
 export * from "./Stage.tsx";
+export * from "./Clip.tsx";

@@ -24,6 +24,7 @@ npm run typecheck
 npm test
 npm run test:library                             # after changes in apps/library
 npm run build && npm run e2e                     # whole game, 8 players in Microsoft Edge
+npm run e2e:editor                               # after changes in the editor of films and sounds; no window
 npm run build:desktop && npm run e2e:desktop     # after changes in apps/desktop, apps/library or the editor; opens windows
 ```
 

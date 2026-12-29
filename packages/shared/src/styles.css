@@ -34,3 +34,9 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .summary { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; font-size: 1.3rem; text-align: left; }
 .summary li { display: flex; gap: .75rem; align-items: center; }
 .summary strong { margin-left: auto; padding-left: 2rem; font-variant-numeric: tabular-nums; }
+.clip { display: grid; justify-items: center; gap: .6rem; min-width: min(24rem, 100%); }
+.clip.audio video { display: none; }
+.clip-sound { font-size: 6rem; line-height: 1.2; }
+.clip progress { width: 100%; height: .4rem; accent-color: var(--accent); }
+.volume { display: flex; align-items: center; gap: .6rem; color: var(--muted); }
+input[type=range] { padding: 0; accent-color: var(--accent); }

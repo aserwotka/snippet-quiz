@@ -8,35 +8,43 @@ export class Autosave<T> {
   private running: Promise<boolean> | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private save: (value: T) => Promise<unknown>, private onStatus: (status: SaveStatus) => void) {}
+  constructor(private write: (value: T) => Promise<unknown>, private onStatus: (status: SaveStatus) => void) {}
 
   schedule(value: T) {
     this.pending = { value };
     this.report("saving");
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.flush(), DELAY_MS);
+    this.postpone();
   }
 
-  /** Resolves to false when something is still not saved. */
-  flush(): Promise<boolean> {
+  /** Saves everything now. Resolves to false when something is still not saved. */
+  async flush(): Promise<boolean> {
     clearTimeout(this.timer);
+    while (this.pending) if (!(await this.save())) return false;
+    return true;
+  }
+
+  private postpone() {
+    clearTimeout(this.timer);
+    // During a slow save wait again: saving back to back while the mouse moves would slow the window down.
+    this.timer = setTimeout(() => { if (this.running) this.postpone(); else void this.save(); }, DELAY_MS);
+  }
+
+  private save(): Promise<boolean> {
     return (this.running ??= this.run().finally(() => { this.running = null; }));
   }
 
   private async run(): Promise<boolean> {
-    while (this.pending) {
-      const current = this.pending;
-      this.report("saving");
-      try {
-        await this.save(current.value);
-      } catch (error) {
-        console.error(error);
-        this.report("failed");
-        return false;
-      }
-      if (this.pending === current) this.pending = null;
+    const current = this.pending;
+    if (!current) return true;
+    this.report("saving");
+    try {
+      await this.write(current.value);
+    } catch (error) {
+      console.error(error);
+      this.report("failed");
+      return false;
     }
-    this.report("saved");
+    if (this.pending === current) { this.pending = null; this.report("saved"); }
     return true;
   }
 

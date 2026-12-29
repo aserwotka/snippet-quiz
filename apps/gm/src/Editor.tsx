@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { randomCode } from "@snippet-quiz/shared";
-import { MAX_QUESTION_NAME, MAX_SET_NAME, api, isReady, mediaUrl, type Crop, type Question, type QuizSet } from "./api.ts";
+import { ApiError, MAX_QUESTION_NAME, MAX_SET_NAME, api, isReady, mediaUrl, type Crop, type Fragment, type MediaSource, type Question, type QuizSet } from "./api.ts";
 import { Autosave, type SaveStatus } from "./autosave.ts";
+import { ClipEditor, formatTime } from "./ClipEditor.tsx";
 import { CropBox } from "./CropBox.tsx";
 import { Confirm } from "./Dialog.tsx";
 import { shrinkPhoto } from "./questions.ts";
@@ -12,7 +13,7 @@ const INITIAL_CROP: Crop = { x: 1 / 3, y: 1 / 3, width: 1 / 3, height: 1 / 3 };
 const STATUS: Record<SaveStatus, string> = { saved: "Zapisano", saving: "Zapisywanie…", failed: "Nie udało się zapisać zmian" };
 
 const newQuestion = (previous?: Question): Question => ({
-  id: randomCode(16), type: "photo", name: "", text: "", answer: "", points: previous?.points ?? 1, penalty: previous?.penalty ?? 0, photo: null, crop: INITIAL_CROP,
+  id: randomCode(16), type: "photo", name: "", text: "", answer: "", points: previous?.points ?? 1, penalty: previous?.penalty ?? 0, photo: null, crop: INITIAL_CROP, clip: null,
 });
 
 export function Editor({ id, initial, onExit }: { id: string; initial: QuizSet; onExit: () => void }) {
@@ -46,7 +47,7 @@ export function Editor({ id, initial, onExit }: { id: string; initial: QuizSet; 
     setSet((s) => ({ ...s, questions: next }));
     setSelectedId(next[Math.min(index, next.length - 1)]!.id);
   };
-  const isEmpty = (q: Question) => !q.photo && !q.name && !q.text && !q.answer;
+  const isEmpty = (q: Question) => !q.photo && !q.clip && !q.name && !q.text && !q.answer;
 
   return (
     <div className="editor">
@@ -85,29 +86,45 @@ function QuestionForm({ setId, question, onChange }: { setId: string; question: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
+  const [source, setSource] = useState<MediaSource | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
   const choose = async (file: File | undefined) => {
     if (!file || busy) return;
+    if (/^(video|audio)\//.test(file.type)) return setError("Film lub dźwięk dodaj przyciskiem „Wybierz film lub dźwięk”.");
     setBusy(true);
     setError(null);
     try {
       const small = await shrinkPhoto(file).catch((cause) => { throw new Error("unreadable", { cause }); });
-      onChange({ photo: await api.addPhoto(setId, small), crop: INITIAL_CROP });
+      onChange({ type: "photo", photo: await api.addPhoto(setId, small), crop: INITIAL_CROP, clip: null });
     } catch (e) {
       console.error(e);
       setError((e as Error).message === "unreadable" ? "Nie można odczytać tego pliku. Wybierz zdjęcie JPG, PNG lub WebP." : "Nie udało się zapisać zdjęcia. Sprawdź, czy na dysku jest miejsce.");
     }
     setBusy(false);
   };
-  const missing = [!question.photo && "zdjęcie", !question.text.trim() && "treść pytania", !question.answer.trim() && "odpowiedź"].filter(Boolean);
+  /** Opens the original file; the question changes only after the fragments are cut. */
+  const openSource = async (open: () => Promise<MediaSource | null>) => {
+    setBusy(true);
+    setError(null);
+    try { setSource(await open()); } catch (e) {
+      console.error(e);
+      const status = e instanceof ApiError ? e.status : 0;
+      setError(status === 501 ? "Brakuje programu FFmpeg, który wycina fragmenty. Zainstaluj go i uruchom grę ponownie."
+        : status === 404 ? "Nie znaleziono oryginalnego pliku. Mógł zostać przeniesiony albo usunięty. Obecne fragmenty nadal działają."
+        : "Nie można odczytać tego pliku. Wybierz film albo nagranie.");
+    }
+    setBusy(false);
+  };
+  const { clip } = question;
+  const missing = [!question.photo && !clip && "zdjęcie, film lub dźwięk", !question.text.trim() && "treść pytania", !question.answer.trim() && "odpowiedź"].filter(Boolean);
   const src = question.photo && mediaUrl(setId, question.photo);
 
   return (
     <main className={dropping ? "dropping" : ""}
       onDragOver={(e) => { e.preventDefault(); setDropping(true); }} onDragLeave={() => setDropping(false)}
       onDrop={(e) => { e.preventDefault(); setDropping(false); void choose(e.dataTransfer.files[0]); }}>
-      <section className="photo" aria-label="Zdjęcie">
+      <section className="photo" aria-label="Zdjęcie, film lub dźwięk">
         <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ""; }} />
         {src ? (
           <>
@@ -115,11 +132,26 @@ function QuestionForm({ setId, question, onChange }: { setId: string; question: 
             <div className="photo-buttons">
               <button disabled={busy} onClick={() => input.current?.click()}>Zmień zdjęcie</button>
               <button onClick={() => onChange({ crop: WHOLE })}>Zaznacz całe zdjęcie</button>
+              <button disabled={busy} onClick={() => openSource(api.chooseSource)}>Zamień na film lub dźwięk</button>
               <span className="muted">Przeciągnij myszką po zdjęciu, żeby zaznaczyć fragment</span>
             </div>
           </>
+        ) : clip ? (
+          <>
+            <ClipPreview title="Gracze zobaczą" kind={question.type} setId={setId} fragment={clip.question} />
+            {clip.answer.file === clip.question.file ? <p className="muted">Po odpowiedzi gracze zobaczą ten sam fragment.</p>
+              : <ClipPreview title="Po odpowiedzi" kind={question.type} setId={setId} fragment={clip.answer} />}
+            <div className="photo-buttons">
+              {clip.source && <button disabled={busy} onClick={() => openSource(() => api.openSource(clip.source!))}>Zmień fragmenty</button>}
+              <button disabled={busy} onClick={() => openSource(api.chooseSource)}>Wybierz inny film lub dźwięk</button>
+              <button disabled={busy} onClick={() => input.current?.click()}>Zamień na zdjęcie</button>
+            </div>
+          </>
         ) : (
+          <>
           <button className="photo-empty" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Wczytywanie zdjęcia…" : "Wybierz zdjęcie albo upuść je tutaj"}</button>
+          <button disabled={busy} onClick={() => openSource(api.chooseSource)}>Wybierz film lub dźwięk</button>
+          </>
         )}
         {error && <p className="error" role="alert">{error}</p>}
       </section>
@@ -134,7 +166,21 @@ function QuestionForm({ setId, question, onChange }: { setId: string; question: 
         {missing.length > 0 && <p className="muted">Do dokończenia: {missing.join(", ")}. Niedokończone pytania nie pojawią się w grze.</p>}
         {src && <><h3>Gracze zobaczą</h3><Preview src={src} crop={question.crop} text={question.text} /></>}
       </section>
+      {source && (
+        <ClipEditor key={source.id} setId={setId} source={source} initial={clip?.source === source.path ? clip : null} onClose={() => setSource(null)}
+          onSave={(saved) => { setSource(null); onChange({ type: source.kind, photo: null, clip: saved }); }} />
+      )}
     </main>
+  );
+}
+
+function ClipPreview({ title, kind, setId, fragment }: { title: string; kind: Question["type"]; setId: string; fragment: Fragment }) {
+  const src = mediaUrl(setId, fragment.file);
+  return (
+    <section className="clip-preview" aria-label={title}>
+      <h3>{title} <span className="muted">{formatTime(fragment.start)} – {formatTime(fragment.end)}</span></h3>
+      {kind === "audio" ? <audio controls src={src} /> : <video controls src={src} />}
+    </section>
   );
 }
 

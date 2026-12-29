@@ -16,6 +16,7 @@ internal sealed class MainForm : Form, IFileDialogs
     private const string ArchiveFilter = "Zestaw pytań (*.zip)|*.zip";
 
     private readonly WebView2 _webView = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(0x14, 0x17, 0x1f) };
+    private readonly MediaSources _sources = new(Path.Combine(Path.GetTempPath(), "SnippetQuiz"));
     private bool _mayClose;
     private bool _closing;
 
@@ -63,7 +64,7 @@ internal sealed class MainForm : Form, IFileDialogs
             FileSystem.DeleteDirectory(path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin)));
 
         var core = _webView.CoreWebView2;
-        new InterfaceServer(environment, new LibraryApi(library, this), root).Attach(core);
+        new InterfaceServer(environment, new LibraryApi(library, _sources, this), root).Attach(core);
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = Debugger.IsAttached;
         // The window shows only our own interface.
@@ -101,6 +102,13 @@ internal sealed class MainForm : Form, IFileDialogs
         Close();
     }
 
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        // Stops FFmpeg if it is still converting something.
+        _sources.Dispose();
+        base.OnFormClosed(e);
+    }
+
     /// <summary>Reads a data attribute that the interface sets on the root element.</summary>
     private async Task<string> ReadStateAsync(string name) =>
         (await _webView.CoreWebView2.ExecuteScriptAsync($"document.documentElement.dataset.{name} || ''")).Trim('"');
@@ -114,6 +122,12 @@ internal sealed class MainForm : Form, IFileDialogs
     });
 
     Task<string?> IFileDialogs.ChooseImportFileAsync() => ChooseAsync(() => new OpenFileDialog { Title = "Importuj zestaw", Filter = ArchiveFilter });
+
+    Task<string?> IFileDialogs.ChooseMediaFileAsync() => ChooseAsync(() => new OpenFileDialog
+    {
+        Title = "Wybierz film lub dźwięk",
+        Filter = "Filmy i dźwięki|*.mp4;*.mkv;*.avi;*.mov;*.webm;*.wmv;*.m4v;*.mpg;*.mpeg;*.ts;*.flv;*.mp3;*.m4a;*.wav;*.flac;*.ogg;*.opus;*.wma;*.aac|Wszystkie pliki|*.*",
+    });
 
     /// <summary>Called from a background thread. A dialog must not be opened directly inside a WebView2 event.</summary>
     private Task<string?> ChooseAsync(Func<FileDialog> create) => InvokeAsync(() =>

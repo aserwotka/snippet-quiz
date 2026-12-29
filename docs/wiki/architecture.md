@@ -22,10 +22,13 @@ apps/desktop (C#, WebView2)
 | `packages/shared/src/crypto.ts` | AES-GCM encryption of media |
 | `packages/shared/src/Stage.tsx` | The players' main screen, also rendered as the GM's preview |
 | `apps/gm/src/host.ts` | `Host`: connects `Game` with the network; sends views and media |
+| `packages/shared/src/Clip.tsx` | Playing a film or a sound under the game's control; volume |
+| `apps/gm/src/ClipEditor.tsx` | Choosing fragments of a film or a recording |
 | `apps/gm/src/questions.ts` | Reducing photos, cutting fragments, turning a set into a game |
 | `apps/gm/src/Home.tsx`, `Editor.tsx`, `CropBox.tsx` | List of sets, editor, selecting a fragment |
 | `apps/gm/src/api.ts`, `autosave.ts` | Requests to the library; saving after every change |
 | `apps/library` | C#: question sets on the disk, SQLite, ZIP, and the `/api` used by the interface |
+| `apps/library/MediaSources.cs` | FFmpeg: checking, converting and cutting films and recordings |
 | `apps/player/src/session.ts` | `Session`: joining, reconnecting, decrypting media |
 | `apps/signaling/src/index.ts` | Worker and the `Room` Durable Object, one per session code |
 | `apps/desktop/MainForm.cs` | Window with WebView2, file dialogs, safe closing |
@@ -36,14 +39,21 @@ apps/desktop (C#, WebView2)
 ```
 %USERPROFILE%\Snippet-Quiz\<Set-name>\
   quiz.sqlite     tables info and question; PRAGMA user_version is the format version
-  media\          photos, random names
+  media\          photos and fragments of films, random names
 ```
 
 - The interface calls `fetch("/api/...")`. `InterfaceServer` intercepts these requests inside the application: there is no network port, so other programs cannot reach the library.
 - The editor always saves the whole set in one transaction. The question order is the order of the list.
 - The folder name identifies a set and does not change when the set is renamed.
 - `LibraryApi` checks everything it receives, and an imported database is read, validated and written anew.
-- For a new question type, extend `Question` in `Model.cs`, `QuizFile.cs` (raise the format version; files of other versions are shown as unreadable, as the user agreed not to convert them yet) and `api.ts`.
+- For a new question type, extend `Question` in `Model.cs`, `QuizFile.cs` (raise the format version and keep reading the previous one: the user has real sets now) and `api.ts`.
+
+### Films and recordings
+
+1. The GM chooses a file in a Windows dialog. `MediaSources` checks it with `ffprobe` and gives it an id; the interface plays it from `/api/source/<id>/media` with Range requests.
+2. A format browsers cannot play is first converted to a temporary copy, used only for choosing. The picture is copied without conversion when possible.
+3. Fragments are cut from the original file to H.264/AAC (MP4, or M4A for sound), without metadata, because a title would give the answer away.
+4. The path of the original is kept in the set so that fragments can be changed. It is removed from exported and imported sets.
 
 ## State and views
 
@@ -69,6 +79,7 @@ A room is deleted after 24 hours unless the GM is still connected.
 - Every item has a random id and its own key. Players get the encrypted file in advance, and the key only inside the view that allows it to be shown.
 - `Game.wantedMedia()` lists the items of the current and the next question. `Host` sends whatever a player lacks; the player confirms with `have`.
 - A question fragment is a separate image containing only the selected pixels, so the rest of the photo cannot be recovered from it.
+- Films are read from the disk and encrypted only when they are to be sent; `prepareGame` keeps the last 4 items. Players release the media of the previous question.
 - Files go in 16 KB chunks on their own channel, with limited buffering, so that buzzes are not stuck behind them.
 
 ## Trust

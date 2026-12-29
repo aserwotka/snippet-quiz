@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { PlayerView } from "./protocol.ts";
+import { Clip } from "./Clip.tsx";
+import type { MediaKind, PlayerView } from "./protocol.ts";
 
 /** Whole seconds left, counted locally from the moment `ms` was received. */
 export function useSecondsLeft(ms: number, receivedAt: unknown): number {
@@ -18,6 +19,8 @@ export function useSecondsLeft(ms: number, receivedAt: unknown): number {
   return Math.ceil(left / 1000);
 }
 
+const LOADING: Record<MediaKind, string> = { photo: "Pobieranie zdjęcia…", video: "Pobieranie filmu…", audio: "Pobieranie dźwięku…" };
+
 /**
  * What players see in the middle of the screen. The Game Master's preview renders the same component.
  * `urls` maps media ids to object URLs of already decrypted items.
@@ -29,12 +32,15 @@ export function Stage({ view, urls }: { view: PlayerView; urls: ReadonlyMap<stri
   if (view.phase === "countdown") return <div className="stage"><div className="countdown" key={seconds}>{seconds}</div></div>;
   const shown = view.answer ?? view.question;
   if (!shown) return null;
-  const url = urls.get(shown.media.id);
+  const { id, kind } = shown.media;
+  const url = urls.get(id);
   return (
     <div className="stage">
       <h2 className="stage-question">{view.question?.text}</h2>
-      {url ? <img className="stage-media" src={url} alt={view.answer ? view.answer.text : "Fragment zdjęcia do odgadnięcia"} />
-        : <p className="stage-note" role="status">Pobieranie zdjęcia…</p>}
+      {!url ? <p className="stage-note" role="status">{LOADING[kind]}</p>
+        // The key restarts a fragment used both as the question and the answer.
+        : kind !== "photo" ? <Clip key={`${view.answer ? "answer" : "question"} ${id}`} kind={kind} url={url} playing={view.phase !== "answering"} replays={view.replays} />
+        : <img className="stage-media" src={url} alt={view.answer ? view.answer.text : "Fragment zdjęcia do odgadnięcia"} />}
       {view.answer && <p className="stage-answer">{view.answer.text}</p>}
     </div>
   );

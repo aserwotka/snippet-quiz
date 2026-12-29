@@ -7,7 +7,7 @@ import { randomCode } from "./ids.ts";
 let time = 0;
 const question = (n: number): VoiceQuestion => ({
   text: `Question ${n}`, answer: `Secret ${n}`, points: 3, penalty: 1,
-  questionMedia: { id: `q${n}`, key: `kq${n}` }, answerMedia: { id: `a${n}`, key: `ka${n}` },
+  questionMedia: { id: `q${n}`, key: `kq${n}`, kind: "video" }, answerMedia: { id: `a${n}`, key: `ka${n}`, kind: "photo" },
 });
 let game: Game, ann: Player, bob: Player;
 const toQuestion = () => { time += 3000; game.tick(); };
@@ -41,6 +41,20 @@ describe("joining", () => {
 describe("a voice question", () => {
   beforeEach(() => game.start());
 
+  it("plays a film again only while it is on the screen", () => {
+    game.replay();
+    expect(game.viewFor(ann.id).replays).toBe(0);
+    toQuestion();
+    game.replay();
+    expect(game.viewFor(ann.id).replays).toBe(1);
+    game.buzz(ann.id, 0);
+    game.replay();
+    game.judge(true);
+    game.replay(); // The answer is a photo here.
+    expect(game.viewFor(ann.id).replays).toBe(1);
+    game.next();
+    expect(game.viewFor(ann.id).replays).toBe(0);
+  });
   it("does not accept a buzz during the countdown", () => {
     expect(game.buzz(ann.id, 0)).toBe(false);
     time += 2999;

@@ -5,7 +5,8 @@ export const AVATARS = ["🦊", "🐼", "🐸", "🦁", "🐙", "🦉", "🐧", 
 export type Phase = "lobby" | "countdown" | "question" | "answering" | "reveal" | "summary";
 
 /** A media item as announced to players. The key is only present once the item may be shown. */
-export interface MediaRef { id: string; key: string }
+export interface MediaRef { id: string; key: string; kind: MediaKind }
+export type MediaKind = "photo" | "video" | "audio";
 
 export interface PublicPlayer { id: string; nick: string; avatar: string; score: number; connected: boolean }
 
@@ -22,6 +23,8 @@ export interface PlayerView {
   lockedMs: number;
   question: { text: string; media: MediaRef } | null;
   answer: { text: string; media: MediaRef } | null;
+  /** Grows when the Game Master plays the current film or sound again. */
+  replays: number;
 }
 
 export type JoinError = "full" | "nick_taken" | "bad_nick" | "unknown_key";

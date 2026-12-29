@@ -63,7 +63,7 @@ export class Host {
     for (const link of links) link.peer.send({ t: "ended" } satisfies ToPlayer);
     // The delay lets the message out before the connections close.
     setTimeout(() => links.forEach((link) => link.peer.close()), 1000);
-    for (const url of this.prepared.urls.values()) URL.revokeObjectURL(url);
+    for (const url of this.prepared.urls.values()) if (url.startsWith("blob:")) URL.revokeObjectURL(url);
   }
 
   /** Applies a Game Master's decision and shows everyone the result. */
@@ -153,7 +153,7 @@ export class Host {
       for (const id of wanted) {
         if (link.sent.has(id)) continue;
         link.sent.add(id);
-        void link.peer.sendMedia(id, this.prepared.media.get(id)!);
+        link.peer.sendMedia(id, this.prepared.media.get(id)!).catch((error) => { console.error(error); link.sent.delete(id); });
       }
     }
     this.notify();

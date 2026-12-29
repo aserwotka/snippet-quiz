@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { chromium } from "playwright-core";
+import { makeFilm } from "./film.mjs";
 
 const PORT = 9333, SERVICE = "http://localhost:8787";
 // A new folder each time: the user's own sets are never touched.
@@ -115,6 +116,20 @@ try {
   step("everything survived closing right after a change");
 
   const dialog = (title, path) => powershell("-ExecutionPolicy", "Bypass", "-File", "e2e/file-dialog.ps1", String(child.pid), title, path);
+  // The rest of the film editor is covered by e2e/editor.mjs; here only what depends on the window.
+  makeFilm(`${WORK}/film.mp4`, 60, 440);
+  await button(gm, "Edytuj").click();
+  await button(gm, "Wybierz film lub dźwięk").click();
+  await dialog("Wybierz film lub dźwięk", `${WORK}\\film.mp4`);
+  await gm.waitForFunction(() => document.querySelector("dialog video")?.readyState >= 2);
+  await gm.getByLabel("Pozycja w pliku").fill("40");
+  await gm.waitForFunction(() => { const v = document.querySelector("dialog video"); return !v.seeking && v.currentTime === 40 && v.readyState >= 2; });
+  await button(gm, "Początek tutaj").click();
+  await button(gm, "Zapisz fragmenty").click();
+  await gm.waitForFunction(() => Math.abs(document.querySelector(".clip-preview video")?.duration - 10) < 0.2);
+  await button(gm, "Wróć do zestawów").click();
+  step("a fragment of a film cut");
+
   await button(gm, "Eksportuj").click();
   await dialog("Eksportuj zestaw", `${WORK}\\export.zip`);
   await gm.getByText("Wyeksportowano zestaw").waitFor();

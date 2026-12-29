@@ -109,6 +109,7 @@ function Controls({ host, answering }: { host: Host; answering: Player | undefin
           <button className="bad" onClick={() => host.act((g) => g.judge(false))}>Błędna</button>
         </>
       )}
+      {game.playing && <button onClick={() => host.act((g) => g.replay())}>Odtwórz ponownie</button>}
       {(game.phase === "question" || game.phase === "answering") && <button onClick={() => host.act((g) => g.reveal())}>Pokaż odpowiedź</button>}
       {game.phase === "reveal" && <button className="primary" onClick={() => host.act((g) => g.next())}>{last ? "Zakończ grę" : "Następne pytanie"}</button>}
       {waitingNote}

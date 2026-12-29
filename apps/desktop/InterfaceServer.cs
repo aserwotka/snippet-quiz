@@ -14,7 +14,7 @@ internal sealed class InterfaceServer(CoreWebView2Environment environment, Libra
     public const string Origin = "https://snippet-quiz.example/";
 
     private const string SecurityPolicy =
-        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' ws: wss:";
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' ws: wss:";
 
     private static readonly Dictionary<string, string> ContentTypes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -38,12 +38,13 @@ internal sealed class InterfaceServer(CoreWebView2Environment environment, Libra
             {
                 var headers = args.Request.Headers;
                 var type = headers.Contains("Content-Type") ? headers.GetHeader("Content-Type") : null;
+                var range = headers.Contains("Range") ? headers.GetHeader("Range") : null;
                 var method = args.Request.Method;
                 // The request belongs to the window's thread; the disk work does not.
                 var body = new MemoryStream();
                 args.Request.Content?.CopyTo(body);
                 body.Position = 0;
-                response = await Task.Run(() => api.HandleAsync(method, path, type, body));
+                response = await Task.Run(async () => (await api.HandleAsync(method, path, type, body)).Slice(range));
             }
             else response = ReadFile(path);
         }
@@ -55,7 +56,8 @@ internal sealed class InterfaceServer(CoreWebView2Environment environment, Libra
 
         try
         {
-            var headers = $"Content-Type: {response.ContentType ?? "text/plain"}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: {SecurityPolicy}";
+            var headers = $"Content-Type: {response.ContentType ?? "text/plain"}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nAccept-Ranges: bytes\r\nContent-Security-Policy: {SecurityPolicy}";
+            if (response.ContentRange is { } part) headers += $"\r\nContent-Range: {part}";
             args.Response = environment.CreateWebResourceResponse(response.Content, response.Status, response.Status < 400 ? "OK" : "Error", headers);
         }
         finally

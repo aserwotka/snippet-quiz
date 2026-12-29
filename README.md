@@ -2,7 +2,7 @@
 
 A quiz game for a group of friends: the Game Master shows a snippet of a photo, video or sound, and the players guess what it is.
 
-This is a non-commercial project at an early stage. The Game Master can create sets of photo questions and play them with up to 8 players; see the [project state](docs/project-state.md) for what works and what is planned, and the [wiki](docs/wiki/README.md) for technical notes.
+This is a non-commercial project at an early stage. The Game Master can create sets of questions with photos, films and sounds and play them with up to 8 players; see the [project state](docs/project-state.md) for what works and what is planned, and the [wiki](docs/wiki/README.md) for technical notes.
 
 ## How it works
 
@@ -17,7 +17,7 @@ This is a non-commercial project at an early stage. The Game Master can create s
 
 ## Running locally
 
-Requires Windows, Node.js 26 and the .NET 10 SDK.
+Requires Windows, Node.js 26, the .NET 10 SDK and FFmpeg in PATH.
 
 ```sh
 npm install
@@ -33,6 +33,7 @@ npm run typecheck
 npm test              # game rules
 npm run test:library  # question sets
 npm run e2e           # a whole game with 8 players in real browsers (Microsoft Edge)
+npm run e2e:editor    # choosing fragments of films and sounds
 npm run build:desktop && npm run e2e:desktop
 ```
 

@@ -2,7 +2,7 @@
 
 ## Environment
 
-Windows, Node.js 26, .NET 10 SDK, Microsoft Edge (tests), WebView2 Runtime. FFmpeg is installed for future work and not used yet.
+Windows, Node.js 26, .NET 10 SDK, Microsoft Edge (tests), WebView2 Runtime. FFmpeg in PATH (the application and tests).
 
 ## Commands
 
@@ -16,6 +16,7 @@ Windows, Node.js 26, .NET 10 SDK, Microsoft Edge (tests), WebView2 Runtime. FFmp
 | `npm run typecheck`, `npm test` | Types; game rules |
 | `npm run test:library` | C# library: files, database, ZIP |
 | `npm run e2e` | Whole game in Edge; screenshots in `e2e/output` |
+| `npm run e2e:editor` | Editor of films and sounds with the real library and FFmpeg, without a window |
 | `npm run e2e:desktop` | The Windows application: editor, restart, export, import, recycle bin, game while minimised |
 
 In PowerShell with script execution disabled, use `npm.cmd` instead of `npm`.
@@ -32,6 +33,8 @@ The GM's interface connects to `VITE_SIGNALING_URL`, set at build time; the defa
 - **WebView2 package** references its WPF control even in a Windows Forms project; the project file removes it.
 - **Attaching Playwright to WebView2** before its first navigation leaves a dead page object. `e2e/desktop.mjs` waits for the address first.
 - **Effects returning a value.** In new Edge versions `scrollIntoView` returns a value; an effect written as `() => element.scrollIntoView()` passes it to React as a cleanup function and the page crashes. Use braces.
+- **Saving while dragging.** `Autosave` must never start the next save right after the previous one: it once saved 50 times a second while the mouse moved. A test guards this.
+- **Stopped FFmpeg.** Windows keeps its output file locked for a moment, so erasing is repeated.
 - **Closing the window.** WinForms reports `UserClosing` only for the X button; other programs cause `TaskManagerClosing`. `MainForm` waits for unsaved changes in both cases.
 - **Blob bodies.** WebView2 may not pass a `Blob` request body to the application, so `api.ts` sends an `ArrayBuffer`.
 - **Tests and the user's sets.** `SNIPPET_QUIZ_LIBRARY` points the application to another folder. Automated tests must always set it. They leave their folders in `e2e/output` and in the build output, both ignored by git. `e2e:desktop` also leaves a removed set in the Windows recycle bin.

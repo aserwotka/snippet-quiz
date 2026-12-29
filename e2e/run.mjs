@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
+import { makeFilm } from "./film.mjs";
 
 // E2E_PLAYER_URL tests a deployed service; the GM's interface must be built with the same address (--mode online).
 const PLAYER_URL = process.env.E2E_PLAYER_URL ?? "http://localhost:8787", GM_URL = "http://localhost:5174";
@@ -35,19 +36,22 @@ const isUp = (url) => fetch(url).then(async (r) => (await r.text()).includes("Sn
 
 // The interface normally gets question sets from the Windows application; here the test answers instead.
 const photo = (id, text, answer, points, penalty, x, y, width, height) =>
-  ({ id, type: "photo", name: "", text, answer, points, penalty, photo: `${id}.svg`, crop: { x, y, width, height } });
+  ({ id, type: "photo", name: "", text, answer, points, penalty, photo: `${id}.svg`, crop: { x, y, width, height }, clip: null });
 const SET = { name: "Testowy", questions: [
   photo("lighthouse", "Co to za budowla?", "Latarnia morska", 3, 0, 0.44, 0.4, 0.13, 0.16),
   photo("balloon", "Czym można tak podróżować?", "Balon na ogrzane powietrze", 2, 1, 0.44, 0.7, 0.12, 0.18),
   photo("saturn", "Fragment czego widać na obrazku?", "Saturn i jego pierścienie", 4, 2, 0.14, 0.5, 0.2, 0.22),
+  { ...photo("film", "Jaki to film?", "Obraz kontrolny", 1, 0, 0, 0, 1, 1), type: "video", photo: null, clip: { question: { file: "question.mp4", start: 0, end: 3 }, answer: { file: "answer.mp4", start: 3, end: 5 }, source: null } },
   { ...photo("draft", "Niedokończone", "", 1, 0, 0, 0, 1, 1), photo: null },
 ] };
 async function serveLibrary(page) {
   await page.route("**/api/**", (route) => {
+    const film = /media\/(\w+)\.mp4$/.exec(route.request().url())?.[1];
+    if (film) return route.fulfill({ contentType: "video/mp4", body: readFileSync(`${OUTPUT}/${film}.mp4`) });
     const file = /media\/(\w+)\.svg$/.exec(route.request().url())?.[1];
     // Edge decodes SVG only through <img>, so the fixtures are converted to PNG beforehand.
     if (file) return route.fulfill({ contentType: "image/png", body: PHOTOS[file] });
-    if (route.request().url().endsWith("/api/sets")) return route.fulfill({ json: [{ id: "test", name: SET.name, questionCount: 4, readyCount: 3, readable: true }] });
+    if (route.request().url().endsWith("/api/sets")) return route.fulfill({ json: [{ id: "test", name: SET.name, questionCount: 5, readyCount: 4, readable: true }] });
     return route.fulfill({ json: SET });
   });
 }
@@ -75,6 +79,8 @@ try {
   await Promise.all([waitFor(PLAYER_URL), waitFor(GM_URL)]);
   step("servers are up");
 
+  makeFilm(`${OUTPUT}/question.mp4`, 3, 440);
+  makeFilm(`${OUTPUT}/answer.mp4`, 2, 880);
   browser = await chromium.launch({ channel: process.env.E2E_CHANNEL ?? "msedge" });
   await drawPhotos(browser);
   const open = async (name, url) => {
@@ -90,9 +96,9 @@ try {
   const button = (page, name) => page.getByRole("button", { name, exact: true });
 
   const gm = await open("gm", GM_URL);
-  await gm.getByText("4 pytania, niedokończone: 1").waitFor();
+  await gm.getByText("5 pytań, niedokończone: 1").waitFor();
   await button(gm, "Graj").click();
-  await gm.getByText("zostaną pominięte (1 z 4)").waitFor();
+  await gm.getByText("zostaną pominięte (1 z 5)").waitFor();
   await gm.screenshot({ path: "e2e/output/incomplete.png" });
   await button(gm, "Graj mimo to").click(); // The set has an unfinished question.
   const code = await gm.locator(".room-code").textContent();
@@ -188,7 +194,29 @@ try {
 
   await button(gm, "Następne pytanie").click();
   await gm.locator(".stage-media").waitFor();
+  assert.equal(await button(gm, "Odtwórz ponownie").count(), 0, "a photo cannot be replayed");
   await button(gm, "Pokaż odpowiedź").click();
+  await button(gm, "Następne pytanie").click();
+
+  const films = [...players, gm];
+  const film = (p) => p.locator("video").evaluate((v) => ({ time: v.currentTime, duration: v.duration, paused: v.paused, ended: v.ended, volume: v.volume }));
+  await Promise.all(films.map((p) => p.waitForFunction(() => document.querySelector("video")?.currentTime > 0.3)));
+  for (const p of films) assert.ok(Math.abs((await film(p)).duration - 3) < 0.2);
+  await players[0].locator(".buzzer:enabled").click();
+  await Promise.all(films.map((p) => p.waitForFunction(() => document.querySelector("video").paused)));
+  const stopped = await film(players[3]);
+  assert.ok(!stopped.ended && stopped.time < 2.9, "the film stops while someone is answering");
+  await players[3].screenshot({ path: `${OUTPUT}/player-film.png` });
+  await button(gm, "Błędna").click();
+  await Promise.all(films.map((p) => p.waitForFunction((from) => document.querySelector("video").currentTime > from, stopped.time)));
+  await Promise.all(films.map((p) => p.waitForFunction(() => document.querySelector("video").ended)));
+  await button(gm, "Odtwórz ponownie").click();
+  await Promise.all(films.map((p) => p.waitForFunction(() => { const v = document.querySelector("video"); return !v.paused && v.currentTime < 2.5; })));
+  await players[1].getByLabel("Głośność").fill("0.2");
+  await button(gm, "Pokaż odpowiedź").click();
+  await Promise.all(films.map((p) => p.waitForFunction(() => { const v = document.querySelector("video"); return v?.currentTime > 0.1 && Math.abs(v.duration - 2) < 0.2; })));
+  assert.ok(Math.abs((await film(players[1])).volume - 0.04) < 0.001, "the volume is remembered");
+  step("a film plays for everyone, stops for an answer, continues and can be replayed");
   await button(gm, "Zakończ grę").click();
   await Promise.all(players.map((p) => p.getByText("Koniec gry").waitFor()));
   await players[0].screenshot({ path: `${OUTPUT}/player-summary.png` });

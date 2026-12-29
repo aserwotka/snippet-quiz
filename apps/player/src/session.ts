@@ -94,7 +94,7 @@ export class Session {
   }
 
   private receive(message: ToPlayer) {
-    if (message.t === "view") { this.set({ view: message.view }); void this.unlock(); }
+    if (message.t === "view") { this.forgetFinished(message.view); this.set({ view: message.view }); void this.unlock(); }
     if (message.t === "welcome") {
       this.identity = { key: message.key };
       saveKey(this.code, message.key);
@@ -108,6 +108,21 @@ export class Session {
       forgetKey(this.code);
       this.reset("ended");
     }
+  }
+
+  /** Releases the media of the previous question: films would fill the memory during a long game. */
+  private forgetFinished(next: PlayerView) {
+    const { view } = this.state;
+    if (!view || view.number === next.number) return;
+    const urls = new Map(this.state.urls);
+    for (const media of [view.question?.media, view.answer?.media]) {
+      if (!media) continue;
+      const url = urls.get(media.id);
+      if (url) URL.revokeObjectURL(url);
+      urls.delete(media.id);
+      this.encrypted.delete(media.id);
+    }
+    this.set({ urls });
   }
 
   /** Decrypts whatever the current view allows to be shown. */

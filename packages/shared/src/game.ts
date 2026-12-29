@@ -26,6 +26,7 @@ export class Game {
   index = 0;
   answering: string | null = null;
   countdownEndsAt = 0;
+  replays = 0;
   readonly players: Player[] = [];
 
   constructor(readonly questions: VoiceQuestion[], readonly settings: Settings, private now: () => number = Date.now) {
@@ -81,6 +82,7 @@ export class Game {
     this.answering = null;
     for (const p of this.players) p.lockedUntil = 0;
     this.phase = "countdown";
+    this.replays = 0;
     this.countdownEndsAt = this.now() + this.settings.countdownSeconds * 1000;
   }
 
@@ -119,6 +121,14 @@ export class Game {
     this.phase = "reveal";
   }
 
+  /** The film or sound now on the players' screens, if any. */
+  get playing(): MediaRef | null {
+    const media = this.phase === "question" ? this.question.questionMedia : this.phase === "reveal" ? this.question.answerMedia : null;
+    return media && media.kind !== "photo" ? media : null;
+  }
+
+  replay() { if (this.playing) this.replays++; }
+
   adjustScore(id: string, delta: number) {
     const player = this.player(id);
     if (player && Number.isFinite(delta)) player.score += delta;
@@ -140,6 +150,7 @@ export class Game {
       lockedMs: Math.max(0, (this.player(id)?.lockedUntil ?? 0) - now),
       question: showQuestion ? { text, media: questionMedia } : null,
       answer: this.phase === "reveal" ? { text: answer, media: answerMedia } : null,
+      replays: this.replays,
     };
   }
 
