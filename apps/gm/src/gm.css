@@ -124,3 +124,5 @@ dialog.wide h2 { font-size: 1.15rem; overflow-wrap: anywhere; }
 .scoring td input { width: 100%; }
 .set-level { display: flex; align-items: center; gap: .6rem; }
 .field select { width: 100%; }
+.setup section li .weight { flex: none; }
+.setup section li .weight input { width: 5rem; }

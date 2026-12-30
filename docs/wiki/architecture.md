@@ -21,6 +21,7 @@ apps/desktop (C#, WebView2)
 | `packages/shared/src/signaling.ts` | Client of the signalling service |
 | `packages/shared/src/crypto.ts` | AES-GCM encryption of media |
 | `packages/shared/src/Stage.tsx` | The players' main screen, also rendered as the GM's preview |
+| `packages/shared/src/Board.tsx`, `levels.ts` | Board of a tournament; difficulty levels |
 | `packages/shared/src/Options.tsx` | Options of a multiple choice question, choosing, who chose what |
 | `apps/gm/src/ChoiceFields.tsx` | Editing options, time limit and points |
 | `apps/gm/src/host.ts` | `Host`: connects `Game` with the network; sends views and media |
@@ -79,9 +80,11 @@ After every change `Host.publish()` sends each player `Game.viewFor(playerId)`, 
 
 Durations are sent as remaining milliseconds, never as timestamps, because clocks differ between computers.
 
-Phases: `lobby → countdown → question ⇄ answering → reveal → countdown … → summary`. With the countdown after a wrong answer turned on: `answering → resuming → question`. Multiple choice: `question → closed → reveal`, where `closed` means that nobody can choose any more.
+Phases: `lobby → countdown → question ⇄ answering → reveal → countdown … → summary`. With the countdown after a wrong answer turned on: `answering → resuming → question`. Multiple choice: `question → closed → reveal`, where `closed` means that nobody can choose any more. Tournament: `reveal → choosing → preparing → countdown`.
 
 A question is answered by choosing when it has `choice`; otherwise aloud. In a set the correct option is the question's `answer`, and `choice.wrong` holds the others; `prepareGame` shuffles them. A player's `choose` message carries the time measured on their screen, which `Game` limits to a believable range.
+
+In a tournament `Game.pick` moves the chosen question to the current place, so the order of `Game.order` is always the order of the game, and it is saved like that. The questions are shuffled when the session is prepared; a random question is simply the next one. In `preparing` the media are sent, and `Host` calls `Game.begin` when all present players have confirmed them.
 
 `Game.nextChangeAt` says when time alone changes the state; `Host` sets its only timer by it.
 
@@ -97,7 +100,7 @@ A room is deleted after 24 hours unless the GM is still connected.
 ## Media
 
 - Every item has a random id and its own key. Players get the encrypted file in advance, and the key only inside the view that allows it to be shown.
-- `Game.wantedMedia()` lists the items of the current and the next question. `Host` sends whatever a player lacks; the player confirms with `have`.
+- `Game.wantedMedia()` lists the items of the current and the next question (in a tournament only the current one, because the next is not known). `Host` sends whatever a player lacks; the player confirms with `have`.
 - A question fragment is a separate image containing only the selected pixels, so the rest of the photo cannot be recovered from it.
 - Films are read from the disk and encrypted only when they are to be sent; `prepareGame` keeps the last 4 items. Players release the media of the previous question.
 - Files go in 16 KB chunks on their own channel, with limited buffering, so that buzzes are not stuck behind them.

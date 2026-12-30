@@ -9,7 +9,9 @@ namespace SnippetQuiz.Library;
 /// <param name="recycle">Moves a file to the recycle bin.</param>
 public sealed partial class SessionStore(string folder, Action<string> recycle)
 {
-    private const int FormatVersion = 1;
+    private const int FormatVersion = 2;
+    // Version 1 had no tournaments. It is upgraded with the next save.
+    private const int OldestVersion = 1;
     private const string Extension = ".sqlite";
     private const int MaxQuestions = 10_000, MaxPlayers = 8, MaxScore = 1_000_000_000;
 
@@ -44,14 +46,14 @@ public sealed partial class SessionStore(string folder, Action<string> recycle)
             var path = Path(id);
             Directory.CreateDirectory(folder);
             using var db = Database.Open(path, SqliteOpenMode.ReadWriteCreate);
-            CheckVersion(db, FormatVersion, FormatVersion, allowEmpty: true);
+            CheckVersion(db, OldestVersion, FormatVersion, allowEmpty: true);
             using var transaction = db.BeginTransaction();
             Execute(db, $"""
                 DROP TABLE IF EXISTS info;
                 DROP TABLE IF EXISTS player;
                 DROP TABLE IF EXISTS question;
                 CREATE TABLE info (name TEXT NOT NULL, code TEXT NOT NULL, secret TEXT NOT NULL, completed INTEGER NOT NULL,
-                    countdown INTEGER NOT NULL, lockout INTEGER NOT NULL, countdown_after_wrong INTEGER NOT NULL);
+                    countdown INTEGER NOT NULL, lockout INTEGER NOT NULL, countdown_after_wrong INTEGER NOT NULL, tournament INTEGER NOT NULL);
                 CREATE TABLE player (position INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, key TEXT NOT NULL UNIQUE,
                     nick TEXT NOT NULL, avatar TEXT NOT NULL, score INTEGER NOT NULL);
                 CREATE TABLE question (position INTEGER PRIMARY KEY, question_set TEXT NOT NULL, id TEXT NOT NULL,
@@ -59,9 +61,9 @@ public sealed partial class SessionStore(string folder, Action<string> recycle)
                 PRAGMA user_version = {FormatVersion};
                 """);
             var settings = session.Settings;
-            Execute(db, "INSERT INTO info VALUES ($name,$code,$secret,$completed,$countdown,$lockout,$after)",
+            Execute(db, "INSERT INTO info VALUES ($name,$code,$secret,$completed,$countdown,$lockout,$after,$tournament)",
                 ("$name", session.Name), ("$code", session.Code), ("$secret", session.Secret), ("$completed", session.Completed),
-                ("$countdown", settings.CountdownSeconds), ("$lockout", settings.LockoutSeconds), ("$after", settings.CountdownAfterWrong));
+                ("$countdown", settings.CountdownSeconds), ("$lockout", settings.LockoutSeconds), ("$after", settings.CountdownAfterWrong), ("$tournament", session.Tournament));
             foreach (var (i, p) in session.Players.Index())
                 Execute(db, "INSERT INTO player VALUES ($position,$id,$key,$nick,$avatar,$score)",
                     ("$position", i), ("$id", p.Id), ("$key", p.Key), ("$nick", p.Nick), ("$avatar", p.Avatar), ("$score", p.Score));
@@ -83,7 +85,7 @@ public sealed partial class SessionStore(string folder, Action<string> recycle)
         try
         {
             using var db = Database.Open(path, SqliteOpenMode.ReadOnly);
-            CheckVersion(db, FormatVersion, FormatVersion, allowEmpty: false);
+            var version = CheckVersion(db, OldestVersion, FormatVersion, allowEmpty: false);
             List<T> Rows<T>(string sql, Func<SqliteDataReader, T> map)
             {
                 using var command = db.CreateCommand();
@@ -98,8 +100,8 @@ public sealed partial class SessionStore(string folder, Action<string> recycle)
                 r => new SessionPlayer(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4)));
             var questions = Rows($"SELECT question_set, id, points, penalty, order_points FROM question ORDER BY position LIMIT {MaxQuestions + 1}",
                 r => new SessionQuestion(r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3), r.IsDBNull(4) ? null : JsonSerializer.Deserialize<int[]>(r.GetString(4))));
-            var session = Rows("SELECT name, code, secret, completed, countdown, lockout, countdown_after_wrong FROM info",
-                r => new Session(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3), new SessionSettings(r.GetInt32(4), r.GetInt32(5), r.GetBoolean(6)), players, questions)).Single();
+            var session = Rows($"SELECT name, code, secret, completed, countdown, lockout, countdown_after_wrong, {(version < 2 ? "0" : "tournament")} FROM info",
+                r => new Session(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3), new SessionSettings(r.GetInt32(4), r.GetInt32(5), r.GetBoolean(6)), players, questions, r.GetBoolean(7))).Single();
             Validate(session);
             return session;
         }

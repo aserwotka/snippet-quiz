@@ -1,11 +1,11 @@
 import {
   CLOSE_CODE_TAKEN, Game, Peer, ROOM_CODE_LENGTH, openSignal, parseToGm, randomCode,
-  type SignalData, type SignalSocket, type ToGm, type ToPlayer,
+  type Question, type SignalData, type SignalSocket, type ToGm, type ToPlayer,
 } from "@snippet-quiz/shared";
 import { api, type SavedSession, type SessionQuestion } from "./api.ts";
 import { Autosave, type SaveStatus } from "./autosave.ts";
 import type { Prepared } from "./questions.ts";
-import { toEntry, type SessionPlan } from "./sessions.ts";
+import { toEntry, type Item, type SessionPlan } from "./sessions.ts";
 
 export const SIGNALING_URL: string = import.meta.env.VITE_SIGNALING_URL ?? "http://localhost:8787";
 const RETRY_MS = 2000;
@@ -28,10 +28,9 @@ export class Host {
   private lastSaved = "";
   private readonly autosave: Autosave<SavedSession>;
   private readonly name: string;
-  /** Questions still to be played when the session was opened. */
-  private readonly items: SessionPlan["items"];
-  /** All questions of the session, also the played ones. */
-  private readonly entries: SessionQuestion[];
+  /** Questions played before this opening of the session. */
+  private readonly played: SessionQuestion[];
+  private readonly items: ReadonlyMap<Question, Item>;
   private secret: string;
   private signal: SignalSocket | null = null;
   private links = new Map<string, Link>();
@@ -39,11 +38,11 @@ export class Host {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
 
-  constructor({ id, name, items, previous }: SessionPlan, readonly prepared: Prepared) {
-    this.game = new Game(prepared.questions, previous?.settings ?? { countdownSeconds: 3, lockoutSeconds: 5, countdownAfterWrong: false }, undefined, previous);
+  constructor({ id, name, items, previous, tournament }: SessionPlan, readonly prepared: Prepared) {
+    this.game = new Game(prepared.questions, { countdownSeconds: 3, lockoutSeconds: 5, countdownAfterWrong: false, ...previous?.settings, tournament }, undefined, previous);
     this.name = name;
-    this.items = items;
-    this.entries = [...(previous?.questions.slice(0, previous.completed) ?? []), ...items.map(toEntry)];
+    this.played = previous?.questions.slice(0, previous.completed) ?? [];
+    this.items = new Map(prepared.questions.map((question, i) => [question, items[i]!]));
     // The same code and secret as before, so that the players' links still work.
     this.code = previous?.code ?? randomCode(ROOM_CODE_LENGTH);
     this.secret = previous?.secret ?? randomCode(32);
@@ -55,15 +54,16 @@ export class Host {
   private save() {
     this.saved ||= this.game.players.length > 0;
     if (!this.saved) return;
-    const session: SavedSession = { name: this.name, code: this.code, secret: this.secret, settings: { ...this.game.settings }, ...this.game.progress, questions: this.entries };
+    const { tournament = false, ...settings } = this.game.settings;
+    const session: SavedSession = {
+      name: this.name, code: this.code, secret: this.secret, settings, tournament, ...this.game.progress,
+      questions: [...this.played, ...this.game.order.map((question) => toEntry(this.items.get(question)!))],
+    };
     const text = JSON.stringify(session);
     if (text === this.lastSaved) return;
     this.lastSaved = text;
     this.autosave.schedule(session);
   }
-
-  /** Difficulty of the current question. */
-  get level() { return this.items[this.game.index - (this.entries.length - this.items.length)]!.level; }
 
   retrySaving() { void this.autosave.flush(); }
 
@@ -113,9 +113,13 @@ export class Host {
     this.act((game) => game.remove(id));
   }
 
-  /** How many of the items for the given question a player already has. */
-  isReady(playerId: string, questionIndex: number): boolean {
-    const question = this.game.questionAt(questionIndex);
+  /** Whether a player has the media of the question they should be downloading now. */
+  isReady(playerId: string): boolean {
+    const { game } = this;
+    if (game.phase === "choosing") return true;
+    // The next question is known in advance only outside a tournament.
+    const waitsForCurrent = game.phase === "lobby" || game.settings.tournament || game.index + 1 >= game.total;
+    const question = game.questionAt(waitsForCurrent ? game.index : game.index + 1);
     if (!question) return true;
     const link = [...this.links.values()].find((l) => l.playerId === playerId);
     return !!link && [question.questionMedia, question.answerMedia].every((media) => !media || link.have.has(media.id));
@@ -151,11 +155,12 @@ export class Host {
     if (!link) return;
     if (message.t === "join" && !link.playerId) return this.join(from, link, message);
     if (!link.playerId) return;
-    if (message.t === "have" && link.sent.has(message.id)) { link.have.add(message.id); this.notify(); }
+    if (message.t === "have" && link.sent.has(message.id)) { link.have.add(message.id); if (this.game.phase === "preparing") this.publish(); else this.notify(); }
     if (message.t === "choose") {
       if (this.game.choose(link.playerId, message.question, message.option, message.ms)) this.publish();
       else this.sendView(link);
     }
+    if (message.t === "pick" && message.question === this.game.index && this.game.pick(link.playerId, message.cell)) this.publish();
     if (message.t === "buzz") {
       if (this.game.buzz(link.playerId, message.question)) this.publish();
       // Too late: a fresh view unlocks the button if the question is still open.
@@ -186,6 +191,10 @@ export class Host {
   private publish() {
     clearTimeout(this.timer);
     this.game.tick();
+    if (this.game.phase === "preparing") {
+      const present = this.game.players.filter((p) => p.connected);
+      if (present.length > 0 && present.every((p) => this.isReady(p.id))) this.game.begin();
+    }
     const changesAt = this.game.nextChangeAt;
     if (changesAt !== null) this.timer = setTimeout(() => this.publish(), Math.max(0, changesAt - Date.now()));
     this.save();

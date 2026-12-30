@@ -54,7 +54,7 @@ public sealed record SessionSettings(int CountdownSeconds, int LockoutSeconds, b
 /// <param name="Questions">In the order of the game, with their scoring in this session.</param>
 public sealed record Session(
     string Name, string Code, string Secret, int Completed, SessionSettings Settings,
-    IReadOnlyList<SessionPlayer> Players, IReadOnlyList<SessionQuestion> Questions);
+    IReadOnlyList<SessionPlayer> Players, IReadOnlyList<SessionQuestion> Questions, bool Tournament = false);
 
 public sealed record SessionScore(string Nick, string Avatar, int Score);
 

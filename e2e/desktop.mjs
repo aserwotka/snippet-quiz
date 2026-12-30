@@ -104,6 +104,7 @@ try {
   ({ child, page: gm } = await launch());
   await gm.getByText("2 pytania, niedokończone: 1").waitFor();
   await button(gm, "Edytuj").click();
+  await gm.locator("nav .title").nth(1).waitFor();
   assert.deepEqual(await gm.locator("nav .title").allTextContents(), ["Drugie", long]);
   await gm.locator("nav li button").nth(1).click();
   assert.deepEqual([await gm.getByLabel("Punkty").inputValue(), await gm.getByLabel("Kara za błąd").inputValue(), await selection()], ["5", "2", [45, 40, 12, 16]]);

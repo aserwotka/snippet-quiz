@@ -231,7 +231,7 @@ public sealed class LibraryTests : IFileDialogs
         Assert.Equal("Nowa (2)", (await Call("POST", "/api/import")).Body.GetProperty("set").GetProperty("name").GetString());
         Assert.Equal(2, (await Call("GET", "/api/sets")).Body.GetArrayLength());
 
-        const string session = """{"name":"S","code":"ABCDE","secret":"x","completed":0,"settings":{"countdownSeconds":3,"lockoutSeconds":5,"countdownAfterWrong":false},"players":[],"questions":[{"set":"a","id":"q","points":1,"penalty":0,"orderPoints":null}]}""";
+        const string session = """{"name":"S","code":"ABCDE","secret":"x","completed":0,"settings":{"countdownSeconds":3,"lockoutSeconds":5,"countdownAfterWrong":false},"players":[],"questions":[{"set":"a","id":"q","points":1,"penalty":0,"orderPoints":null}],"tournament":false}""";
         Assert.Equal(204, (await Call("PUT", "/api/sessions/S1", session)).Status);
         Assert.Equal(session, (await Call("GET", "/api/sessions/S1")).Body.GetRawText());
         Assert.Equal(1, (await Call("GET", "/api/sessions")).Body.GetArrayLength());

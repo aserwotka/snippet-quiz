@@ -9,6 +9,7 @@ const question = (n: number): Question => ({
   text: `Question ${n}`, answer: `Secret ${n}`, points: 3, penalty: 1,
   questionMedia: { id: `q${n}`, key: `kq${n}`, kind: "video" }, answerMedia: { id: `a${n}`, key: `ka${n}`, kind: "photo" },
   choice: null,
+  topic: { setId: "s", set: "Set", level: 1 },
 });
 let game: Game, ann: Player, bob: Player;
 const toQuestion = () => { time += 3000; game.tick(); };
@@ -299,5 +300,97 @@ describe("a saved session", () => {
     again.next();
     expect(again.phase).toBe("summary");
     expect(again.progress.completed).toBe(2);
+  });
+});
+
+describe("a tournament", () => {
+  const from = (n: number, set: string, level: 1 | 2 | 3): Question => ({ ...question(n), topic: { setId: set, set: `Set ${set}`, level } });
+  const start = (...questions: Question[]) => {
+    game = new Game(questions, { countdownSeconds: 3, lockoutSeconds: 5, countdownAfterWrong: false, tournament: true }, () => time);
+    [ann, bob] = ["Ann", "Bob"].map((nick) => game.join({ nick }) as Player) as [Player, Player];
+    game.start();
+    toQuestion();
+  };
+  const win = (player: Player) => { game.buzz(player.id, game.index); game.judge(true); game.next(); };
+
+  it("lets the winner choose the set and the level", () => {
+    start(from(1, "b", 1), from(2, "b", 1), from(3, "a", 3), from(4, "a", 3));
+    expect(game.viewFor(ann.id)).toMatchObject({ topic: { set: "Set b", level: 1 }, board: null });
+    expect(game.wantedMedia()).toEqual(["q1", "a1"]);
+    win(ann);
+    const view = game.viewFor(bob.id);
+    expect(view).toMatchObject({ phase: "choosing", number: 2, question: null, topic: null, mode: "voice" });
+    expect(view.board).toEqual({ sets: [{ name: "Set a", left: [0, 0, 2] }, { name: "Set b", left: [1, 0, 0] }], chooser: ann.id, choosingMs: 20_000 });
+    expect(JSON.stringify(view)).not.toContain("Question");
+    expect(game.wantedMedia()).toEqual([]);
+    expect(game.pick(bob.id, { set: 0, level: 3 })).toBe(false);
+    expect(game.pick(ann.id, { set: 0, level: 1 })).toBe(false);
+    expect(game.pick(ann.id, { set: 7, level: 1 })).toBe(false);
+    expect(game.pick(ann.id, { set: 0, level: 3 })).toBe(true);
+    expect(game.phase).toBe("preparing");
+    expect(game.question.text).toBe("Question 3");
+    expect(game.wantedMedia()).toEqual(["q3", "a3"]);
+    expect(game.order.map((q) => q.text)).toEqual(["Question 1", "Question 3", "Question 2", "Question 4"]);
+    game.begin();
+    toQuestion();
+    expect(game.buzz(bob.id, 1)).toBe(true);
+    expect(game.progress.completed).toBe(1);
+  });
+  it("draws when nobody was right, time is up, or nothing is left to choose from", () => {
+    start(from(1, "a", 1), from(2, "a", 1), from(3, "b", 2), from(4, "b", 2), from(5, "b", 2));
+    game.reveal();
+    game.next();
+    expect([game.phase, game.question.text]).toEqual(["preparing", "Question 2"]);
+    game.begin();
+    toQuestion();
+    win(bob); // Only one set with one level is left.
+    expect([game.phase, game.question.text]).toEqual(["preparing", "Question 3"]);
+
+    start(from(1, "a", 1), from(2, "a", 1), from(3, "b", 2));
+    win(bob);
+    time += 19_999;
+    expect(game.tick()).toBe(false);
+    time += 1;
+    expect(game.tick()).toBe(true);
+    expect([game.phase, game.question.text]).toEqual(["preparing", "Question 2"]);
+    game.begin();
+    toQuestion();
+    win(ann);
+    game.begin();
+    toQuestion();
+    win(ann);
+    expect(game.phase).toBe("summary");
+  });
+  it("does not wait for a winner who left, and the Game Master can choose for anyone", () => {
+    start(from(1, "a", 1), from(2, "a", 1), from(3, "b", 2), from(4, "b", 3));
+    game.buzz(ann.id, 0);
+    game.judge(true);
+    game.disconnect(ann.id);
+    game.next();
+    expect(game.phase).toBe("preparing");
+    game.begin();
+    toQuestion();
+    win(bob);
+    expect(game.pick(null, { set: 1, level: 3 })).toBe(true);
+    expect(game.question.text).toBe("Question 4");
+    start(from(1, "a", 1), from(2, "a", 1), from(3, "b", 2));
+    win(bob);
+    game.remove(bob.id);
+    expect(game.phase).toBe("preparing");
+  });
+  it("after voting the fastest correct player chooses", () => {
+    start({ ...from(1, "a", 1), choice: { options: ["A", "B"], correct: 0, limitSeconds: 0, points: [2] } }, from(2, "a", 1), from(3, "b", 2));
+    time += 3000;
+    game.choose(ann.id, 0, 0, 2900);
+    game.choose(bob.id, 0, 0, 2000);
+    game.reveal();
+    game.next();
+    expect(game.chooser).toBe(bob.id);
+  });
+  it("accepts only well formed choices", () => {
+    expect(parseToGm('{"t":"pick","question":1,"cell":{"set":0,"level":3}}')).toEqual({ t: "pick", question: 1, cell: { set: 0, level: 3 } });
+    expect(parseToGm('{"t":"pick","question":1,"cell":null}')).toEqual({ t: "pick", question: 1, cell: null });
+    for (const cell of ['{"set":0,"level":4}', '{"set":"0","level":1}', "5", '"x"', "{}"]) expect(parseToGm(`{"t":"pick","question":1,"cell":${cell}}`)).toBe(null);
+    expect(parseToGm('{"t":"pick","question":1}')).toBe(null);
   });
 });

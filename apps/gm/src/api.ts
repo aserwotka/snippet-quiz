@@ -53,7 +53,7 @@ export interface QuizSetSummary { id: string; name: string; questionCount: numbe
 export interface SessionQuestion { set: string; id: string; points: number; penalty: number; orderPoints: number[] | null }
 
 /** A session as kept on the disk. The first `completed` questions have been played. */
-export interface SavedSession extends Progress { name: string; code: string; secret: string; settings: Settings; questions: SessionQuestion[] }
+export interface SavedSession extends Progress { name: string; code: string; secret: string; settings: Omit<Settings, "tournament">; questions: SessionQuestion[]; tournament: boolean }
 
 export interface SessionSummary {
   id: string; name: string; savedAt: string; completed: number; total: number; readable: boolean;

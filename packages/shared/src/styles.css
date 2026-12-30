@@ -66,3 +66,17 @@ input[type=range] { padding: 0; accent-color: var(--accent); }
 .pick .avatar { font-size: 1.1rem; }
 .pick strong { color: var(--good); }
 .pick .loss { color: var(--bad); }
+.stage-topic { color: var(--muted); }
+.stage-topic strong { color: var(--accent); }
+.topics { width: min(60rem, 100%); display: grid; gap: 1rem; justify-items: center; }
+.topics ul { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: .75rem; }
+.topics li { background: var(--panel); border-radius: 12px; padding: .8rem 1rem; display: grid; gap: .6rem; }
+.topics li.empty { opacity: .4; }
+.topics h3 { font-size: 1.1rem; overflow-wrap: anywhere; }
+.topics li div { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.topic { border: 2px solid var(--line); border-radius: 8px; padding: .5rem; background: var(--bg); }
+.topic small { color: var(--muted); }
+button.topic { border-color: var(--accent); }
+.topic.empty { opacity: .35; }
+.topics-chooser { font-size: 1.3rem; }
+.topics-time { color: var(--accent); font-variant-numeric: tabular-nums; }

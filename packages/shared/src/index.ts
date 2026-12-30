@@ -1,4 +1,5 @@
 export * from "./protocol.ts";
+export * from "./levels.ts";
 export * from "./game.ts";
 export * from "./crypto.ts";
 export * from "./ids.ts";

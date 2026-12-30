@@ -1,6 +1,6 @@
 import {
   CLOSE_ROOM_FULL, Peer, decryptMedia, openSignal,
-  type JoinError, type MediaRef, type PlayerView, type SignalSocket, type ToGm, type ToPlayer,
+  type Cell, type JoinError, type MediaRef, type PlayerView, type SignalSocket, type ToGm, type ToPlayer,
 } from "@snippet-quiz/shared";
 
 export type Problem = "no_gm" | "blocked" | "unreachable" | "offline" | "room_full" | "replaced" | "ended" | "saved" | JoinError;
@@ -68,6 +68,7 @@ export class Session {
   choose(option: number) {
     if (this.state.view) this.send({ t: "choose", question: this.state.view.number - 1, option, ms: Math.round(performance.now() - this.shownAt) });
   }
+  pick(cell: Cell | null) { if (this.state.view) this.send({ t: "pick", question: this.state.view.number - 1, cell }); }
   private send(message: ToGm) { this.peer?.send(message); }
 
   private connect() {

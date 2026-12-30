@@ -14,9 +14,11 @@ interface Props { sets: QuizSetSummary[]; first: string; onBack: () => void; onO
 export function SessionSetup({ sets, first, onBack, onOpen }: Props) {
   const usable = sets.filter((s) => s.readable);
   const available = (id: string) => usable.find((s) => s.id === id)!.readyCount;
-  const [counts, setCounts] = useState<ReadonlyMap<string, number>>(() => new Map([[first, available(first)]]));
-  // Until the Game Master chooses a number, all questions are played.
-  const [limited, setLimited] = useState(false);
+  /** Chosen sets, in the order of choosing, with their proportions. */
+  const [weights, setWeights] = useState<ReadonlyMap<string, number>>(() => new Map([[first, 1]]));
+  /** Until the Game Master chooses a number, all questions are played. */
+  const [wanted, setWanted] = useState<number | null>(null);
+  const [tournament, setTournament] = useState(false);
   const [random, setRandom] = useState(true);
   /** Drawn for the review; forgotten when the choice of questions changes. */
   const [items, setItems] = useState<Item[] | null>(null);
@@ -25,21 +27,19 @@ export function SessionSetup({ sets, first, onBack, onOpen }: Props) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  const total = [...counts.values()].reduce((a, b) => a + b, 0);
-  const most = [...counts.keys()].reduce((sum, id) => sum + available(id), 0);
-  const change = (next: ReadonlyMap<string, number>) => { setCounts(next); setItems(null); };
-  const split = (ids: string[], wanted: number) => {
-    const shares = distribute(wanted, ids.map(available));
-    change(new Map(ids.map((id, i) => [id, shares[i]!])));
-  };
+  const most = [...weights.keys()].reduce((sum, id) => sum + available(id), 0);
+  const total = Math.min(wanted ?? most, most);
+  const shares = distribute(total, [...weights].map(([id, weight]) => ({ available: available(id), weight })));
+  const counts = new Map([...weights.keys()].map((id, i) => [id, shares[i]!]));
+  const change = (next: ReadonlyMap<string, number>) => { setWeights(next); setItems(null); };
   const toggle = (id: string) => {
     // Without shuffling the sets are played in the order in which they were chosen.
-    const ids = counts.has(id) ? [...counts.keys()].filter((other) => other !== id) : [...counts.keys(), id];
-    split(ids, limited && total > 0 ? total : Infinity);
+    if (weights.has(id)) change(new Map([...weights].filter(([other]) => other !== id)));
+    else change(new Map(weights).set(id, 1));
   };
 
   const drawItems = async () => (await drawQuestions()).map((item) => ({ ...item, question: scored(item.question, item.level, scoring) }));
-  const drawQuestions = async () => draw(await Promise.all([...counts].map(async ([id, count]) => ({ id, count, set: await api.open(id) }))), random);
+  const drawQuestions = async () => draw(await Promise.all([...counts].map(async ([id, count]) => ({ id, count, set: await api.open(id) }))), random || tournament);
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setFailed(false);
@@ -49,7 +49,7 @@ export function SessionSetup({ sets, first, onBack, onOpen }: Props) {
   const review = () => run(async () => { setItems(items ?? await drawItems()); setReviewing(true); });
   const open = () => run(async () => {
     const name = [...counts].filter(([, count]) => count > 0).map(([id]) => usable.find((s) => s.id === id)!.name).join(", ").slice(0, 200);
-    await onOpen({ id: randomCode(16), name, items: items ?? await drawItems(), previous: null });
+    await onOpen({ id: randomCode(16), name, items: items ?? await drawItems(), previous: null, tournament });
   });
   const openButton = <button className="primary" disabled={busy || total === 0} onClick={open}>{busy ? "Przygotowywanie…" : "Otwórz sesję"}</button>;
   const failure = failed && <p className="error" role="alert">Nie udało się przygotować gry. Sprawdź w edytorze, czy pytania mają swoje zdjęcia i filmy.</p>;
@@ -74,21 +74,28 @@ export function SessionSetup({ sets, first, onBack, onOpen }: Props) {
                 <span>{s.name}{s.readyCount < s.questionCount && <small className="muted">Niedokończone pytania zostaną pominięte ({s.questionCount - s.readyCount} z {s.questionCount})</small>}</span>
               </label>
               {counts.has(s.id) && (
-                <><NumberInput label={`Liczba pytań: ${s.name}`} value={counts.get(s.id)!} max={s.readyCount}
-                  onChange={(count) => { setLimited(true); change(new Map(counts).set(s.id, count)); }} /> <span className="muted">z {s.readyCount}</span></>
+                <>
+                  <span className="muted" aria-label={`Liczba pytań: ${s.name}`}>{counts.get(s.id)} z {s.readyCount}</span>
+                  {weights.size > 1 && <label className="weight">Proporcja <NumberInput label={`Proporcja: ${s.name}`} value={weights.get(s.id)!} min={1} max={100} onChange={(weight) => change(new Map(weights).set(s.id, weight))} /></label>}
+                </>
               )}
             </li>
           ))}
         </ul>
       </section>
       <section className="panel setup-options">
-        <label>Razem pytań <NumberInput value={total} min={1} max={Math.max(1, most)} disabled={counts.size === 0} onChange={(wanted) => { setLimited(true); split([...counts.keys()], wanted); }} /></label>
-        {counts.size > 1 && <p className="muted">Zmiana tej liczby dzieli pytania po równo między zestawy. Inne proporcje ustawisz przy zestawach.</p>}
+        <label>Razem pytań <NumberInput value={total} min={1} max={Math.max(1, most)} disabled={counts.size === 0} onChange={(count) => { setWanted(count); setItems(null); }} /></label>
+        {counts.size > 1 && <p className="muted">Pytania są dzielone między zestawy według proporcji, np. 2 i 1 oznacza dwa razy więcej pytań z pierwszego. Jeśli w którymś ich zabraknie, dołożą się pozostałe, też według proporcji.</p>}
         <fieldset className="kind">
+          <legend>Rodzaj gry</legend>
+          <label><input type="radio" name="game" checked={!tournament} onChange={() => { setTournament(false); setItems(null); }} /> Zwykła gra</label>
+          <label><input type="radio" name="game" checked={tournament} onChange={() => { setTournament(true); setItems(null); }} /> Turniej</label>
+        </fieldset>
+        {tournament ? <p className="muted">Pierwsze pytanie jest losowane. Kto odpowie dobrze, wybiera zestaw i poziom trudności następnego pytania. Jeśli nikt nie zgadnie albo wybór potrwa ponad 20 sekund, pytanie znowu jest losowane.</p> : <fieldset className="kind">
           <legend>Kolejność</legend>
           <label><input type="radio" name="order" checked={random} onChange={() => { setRandom(true); setItems(null); }} /> Losowa</label>
           <label><input type="radio" name="order" checked={!random} onChange={() => { setRandom(false); setItems(null); }} /> Jak w zestawie, od pierwszego pytania</label>
-        </fieldset>
+        </fieldset>}
         <p className="muted">{scoring.uniform
           ? "Punktacja jednakowa we wszystkich zestawach, zależna od poziomu trudności pytania. Wartości ustawisz na stronie głównej, przycisk „Punktacja”."
           : "Punktacja zapisana w pytaniach."}</p>

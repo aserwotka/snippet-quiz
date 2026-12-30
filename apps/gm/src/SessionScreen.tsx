@@ -23,12 +23,12 @@ export function SessionScreen({ host, onExit }: { host: Host; onExit: () => void
       <main>
         <section className="preview" aria-label="Podgląd ekranu graczy">
           <div className="preview-title"><h2>Gracze widzą teraz</h2><VolumeSlider /></div>
-          <div className="screen"><Stage view={view} urls={host.prepared.urls} /></div>
+          <div className="screen"><Stage view={view} urls={host.prepared.urls} onPick={(cell) => host.act((g) => g.pick(null, cell))} /></div>
         </section>
-        {game.phase === "lobby" && game.resumed && <p className="panel">Wznawiasz sesję od pytania {game.index + 1} z {game.total}. Gracze wracają tym samym linkiem i swoim kluczem, który widać na liście graczy.</p>}
-        {game.phase === "lobby" ? <LobbySettings host={host} /> : game.phase !== "summary" && (
+        {game.phase === "lobby" && game.resumed && <p className="panel">Wznawiasz {game.settings.tournament ? "turniej" : "sesję"} od pytania {game.index + 1} z {game.total}. Gracze wracają tym samym linkiem i swoim kluczem, który widać na liście graczy.</p>}
+        {game.phase === "lobby" ? <LobbySettings host={host} /> : game.phase !== "summary" && game.phase !== "choosing" && (
           <section className="panel question">
-            <p className="muted">Pytanie {game.index + 1} z {game.total}, poziom {LEVEL_NAMES[host.level].toLowerCase()}, {game.question.choice
+            <p className="muted">Pytanie {game.index + 1} z {game.total}, poziom {LEVEL_NAMES[game.question.topic.level].toLowerCase()}, {game.question.choice
               ? `punkty za kolejne poprawne odpowiedzi: ${game.question.choice.points.join(", ")}`
               : `za poprawną odpowiedź ${game.question.points} pkt`}{game.question.penalty > 0 && `, za błędną −${game.question.penalty} pkt`}</p>
             <h2>{game.question.text}</h2>
@@ -102,14 +102,15 @@ function LobbySettings({ host }: { host: Host }) {
 function Controls({ host, answering }: { host: Host; answering: Player | undefined }) {
   const { game } = host;
   const last = game.index + 1 >= game.total;
-  const nextIndex = game.phase === "lobby" ? game.index : game.index + 1;
-  const waiting = game.players.filter((p) => p.connected && !host.isReady(p.id, nextIndex));
-  const waitingNote = (game.phase === "lobby" || (game.phase === "reveal" && !last)) && waiting.length > 0 && (
+  const waiting = game.players.filter((p) => p.connected && !host.isReady(p.id));
+  const waitingNote = (game.phase === "lobby" || game.phase === "preparing" || (game.phase === "reveal" && !last && !game.settings.tournament)) && waiting.length > 0 && (
     <p className="muted" role="status">Pobierają następne pytanie: {waiting.map((p) => p.nick).join(", ")}</p>
   );
   return (
     <section className="controls" aria-label="Sterowanie">
       {game.phase === "lobby" && <button className="primary" disabled={!game.players.some((p) => p.connected)} onClick={() => host.act((g) => g.start())}>{game.resumed ? "Wznów grę" : "Start"}</button>}
+      {game.phase === "choosing" && <p>Możesz też wybrać pytanie za gracza: kliknij poziom powyżej.</p>}
+      {game.phase === "preparing" && <button onClick={() => host.act((g) => g.begin())}>Nie czekaj na pobranie</button>}
       {game.countingDown && <p className="muted">Odliczanie…</p>}
       {game.phase === "question" && !game.question.choice && <p>Czekamy na zgłoszenie</p>}
       {(game.phase === "question" || game.phase === "closed") && game.question.choice && <p>Odpowiedzi: {game.chosen} z {game.players.length}</p>}
@@ -147,7 +148,7 @@ function Players({ host }: { host: Host }) {
 function PlayerRow({ host, player }: { host: Host; player: Player }) {
   const { game } = host;
   const locked = useSecondsLeft(Math.max(0, player.lockedUntil - Date.now()), player.lockedUntil);
-  const ready = host.isReady(player.id, game.phase === "lobby" ? game.index : Math.min(game.index + 1, game.total - 1));
+  const ready = host.isReady(player.id);
   const status = !player.connected ? `rozłączony, klucz: ${player.key}` : player.id === game.answering ? "odpowiada" : locked > 0 ? `blokada ${locked} s` : ready ? "gotowy" : "pobiera";
   return (
     <li className={player.id === game.answering ? "answering" : player.connected ? "" : "away"}>

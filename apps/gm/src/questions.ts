@@ -78,10 +78,10 @@ export async function prepareGame(items: Item[]): Promise<Prepared> {
 
   const questions: Question[] = [];
   // One at a time, so that large sets do not decode all photos at once.
-  for (const { setId, question: q } of items) {
+  for (const { setId, setName, level, question: q } of items) {
     const read = (name: string, headers?: HeadersInit) => readFrom(setId, name, headers);
     const { type, photo, crop, clip } = q;
-    const base = { text: q.text, answer: q.answer, points: q.points, penalty: q.penalty, choice: q.choice && shuffled(q.answer, q.choice) };
+    const base = { text: q.text, answer: q.answer, points: q.points, penalty: q.penalty, choice: q.choice && shuffled(q.answer, q.choice), topic: { setId, set: setName, level } };
     if (clip) {
       const kind = type;
       const addClip = async (file: string) => {

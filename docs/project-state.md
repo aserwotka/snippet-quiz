@@ -13,7 +13,8 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 - Saved sessions, several question sets in a session, changing the scoring for one session, and penalties in multiple choice are built, tested and deployed; the user has not tried them yet.
 - One scoring for all sets works too.
 - Difficulty levels are built and tested; the user has not tried them yet.
-- Everything from the original requirements is built. The tournament mode was added by the user on 2026-12-30 for later. Next: a game with real players, then including FFmpeg with the application.
+- The tournament mode and proportions between sets were built, tested and deployed on 2026-12-30; the user has not tried them yet.
+- Everything the user has asked for so far is built. Next: a game with real players, then including FFmpeg with the application.
 
 ## Overview
 
@@ -50,7 +51,7 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 - A removed set goes to the Windows recycle bin. Replaced photos and fragments stay in the set's folder but are not exported.
 
 ### Session
-- The GM presses "Graj" next to a set and prepares a session: which sets, how many questions in total (split equally between the sets) or from each set, and the order: random (default) or as in the sets, from the first question. Questions do not repeat within a session.
+- The GM presses "Graj" next to a set and prepares a session: which sets, how many questions in total and in what proportions (equal by default; what a set cannot give is split between the others by their proportions), and the kind of game: an ordinary one, in random order (default) or as in the sets, from the first question, or a tournament. Questions do not repeat within a session.
 - One scoring for all sets, per difficulty level, set with "Punktacja" on the start page and on by default (table below). It is applied to the questions of every new session; what is written in the sets stays there but is not used, and the editor does not show it. When it is turned off, the scoring of the questions is used and these values are given only to new questions, by the level of the set.
 - Before opening the session the GM can change points and penalties of the drawn questions, also one penalty for all. This is saved in the session, never in the sets.
 - After opening the GM gets a 5-character code and a link for the players.
@@ -78,6 +79,13 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 | Średni | 20 | 20, 10, 5, 3, 2, 0 | 0 |
 | Trudny | 30 | 30, 15, 8, 4, 2, 0 | 0 |
 
+### Tournament
+1. The questions of the session are chosen as usual, always at random. The first one is drawn.
+2. Whoever answers correctly, the fastest one after "Głosowanie", chooses the set and the level of the next question or presses "Losowe pytanie". There are 20 s for it; then the question is drawn. It is also drawn when nobody was right, when the winner is disconnected, or when only one set with one level is left.
+3. Everyone sees the board: the sets, the three levels in each and how many questions remain. Exhausted levels and sets are greyed out. The GM can choose for the player.
+4. The next question is not known in advance, so its media are sent after the choice. The countdown starts when everyone present has them; the GM can start without waiting.
+5. The tournament ends when the questions run out. After continuing a saved tournament the first question is drawn (or the interrupted one asked again).
+
 ### Voice questions ("Kto pierwszy" in the editor)
 1. A player buzzes with the "Zgłaszam się" button or the space bar. The first buzz to reach the GM wins.
 2. A sound is played, and the question is dimmed under a large "Odpowiada: nick". Everyone else's buzzer is greyed out. There is no queue.
@@ -93,23 +101,9 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 5. Points are a list by the order of correct answers, 10, 5, 3, 2, 1, 0 by default; further players get the last value. A wrong choice costs the penalty of the question, off by default; no choice costs nothing.
 6. The order is decided by the time on each player's own screen, so a slow connection does not matter. After returning during a question the GM's clock is used.
 
-## Agreed, not built yet
-
-### Tournament mode
-
-- Players see the sets of the session and the three difficulty levels in each.
-- The first question is drawn. Whoever answers correctly chooses the set and the level of the next one. If nobody does, the next question is drawn.
-- A level without questions left is greyed out in its set; a set without questions left is greyed out as a whole.
-
-- After a "Głosowanie" with several correct answers the fastest player chooses.
-- The choice takes at most 20 seconds. After that, or when the chooser is gone, the next question is drawn.
-
-Technical note: media of the next question can no longer be sent in advance, since it is not known.
-
 ## Next steps
 
-1. Tournament mode.
-2. Downloading FFmpeg by the application when it is first needed (a fixed version with a checked hash, after asking the GM), and a package that runs without building.
+1. Downloading FFmpeg by the application when it is first needed (a fixed version with a checked hash, after asking the GM), and a package that runs without building.
 
 At any time: a game with films and more players. Merge `prototype` into `main` when the user decides it is ready, e.g. after that game.
 

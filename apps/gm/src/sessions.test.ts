@@ -8,12 +8,18 @@ const question = (id: string, patch: Partial<Question> = {}): Question => ({
 const set = (prefix: string, count: number) => ({ name: prefix, level: 2 as const, questions: Array.from({ length: count }, (_, i) => question(`${prefix}${i}`)) });
 afterEach(() => { vi.restoreAllMocks(); });
 
-it("splits questions equally and fills in for small sets", () => {
-  expect(distribute(30, [100, 100, 100])).toEqual([10, 10, 10]);
-  expect(distribute(10, [100, 100, 100])).toEqual([4, 3, 3]);
-  expect(distribute(30, [100, 4])).toEqual([26, 4]);
-  expect(distribute(99, [3, 2])).toEqual([3, 2]);
-  expect(distribute(5, [])).toEqual([]);
+it("splits questions by proportions and fills in for small sets", () => {
+  const split = (total: number, ...sets: [available: number, weight: number][]) => distribute(total, sets.map(([available, weight]) => ({ available, weight })));
+  expect(split(30, [100, 1], [100, 1], [100, 1])).toEqual([10, 10, 10]);
+  expect(split(10, [100, 1], [100, 1], [100, 1])).toEqual([4, 3, 3]);
+  expect(split(30, [100, 3], [100, 2], [100, 1])).toEqual([15, 10, 5]);
+  // 15 are due from the first set; the missing 9 are split 2 to 1.
+  expect(split(30, [6, 3], [100, 2], [100, 1])).toEqual([6, 16, 8]);
+  expect(split(30, [100, 1], [4, 1])).toEqual([26, 4]);
+  expect(split(99, [3, 5], [2, 1])).toEqual([3, 2]);
+  expect(split(1, [5, 1], [5, 9])).toEqual([0, 1]);
+  expect(split(5)).toEqual([]);
+  for (let total = 0; total <= 40; total++) expect(split(total, [7, 5], [20, 2], [13, 3]).reduce((a, b) => a + b)).toBe(total);
 });
 
 it("draws the requested numbers without repetitions or unfinished questions", () => {
@@ -31,7 +37,7 @@ it("continues with the unplayed questions and the scoring of the session", async
   const entry = (set: string, id: string, orderPoints: number[] | null = null) => ({ set, id, points: 9, penalty: 4, orderPoints });
   const choice = { wrong: ["B"], timeLimit: 0, points: [1] };
   const saved: SavedSession = {
-    name: "S", code: "ABCDE", secret: "x", completed: 1, players: [], settings: { countdownSeconds: 3, lockoutSeconds: 5, countdownAfterWrong: false },
+    name: "S", code: "ABCDE", secret: "x", completed: 1, tournament: true, players: [], settings: { countdownSeconds: 3, lockoutSeconds: 5, countdownAfterWrong: false },
     questions: [entry("gone", "played"), entry("A", "a0"), entry("A", "removed"), entry("A", "choice", [5, 3]), entry("gone", "x"), entry("A", "changed")],
   };
   vi.spyOn(api, "openSession").mockResolvedValue(saved);

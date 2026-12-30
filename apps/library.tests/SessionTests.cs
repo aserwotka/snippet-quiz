@@ -21,7 +21,7 @@ public sealed class SessionTests
     private static Session Sample(int completed = 1, int score = -3) => new(
         "Gry, Filmy", "ABCDE", "secret-of-the-room", completed, new SessionSettings(3, 5, true),
         [new SessionPlayer("P1", "KEY111", "Żółw", "🦊", score), new SessionPlayer("P2", "KEY222", "Jan", "🐸", 7)],
-        [new SessionQuestion("Gry", "q1", 3, 1, null), new SessionQuestion("Filmy", "q1", 0, 2, [4, 2, 0])]);
+        [new SessionQuestion("Gry", "q1", 3, 1, null), new SessionQuestion("Filmy", "q1", 0, 2, [4, 2, 0])], true);
 
     [Fact]
     public void SavesReplacesAndReads()
@@ -34,6 +34,23 @@ public sealed class SessionTests
         Assert.Equal(("Gry, Filmy", 1, 2, true), (summary.Name, summary.Completed, summary.Total, summary.Readable));
         Assert.Equal(new SessionScore("Żółw", "🦊", -3), summary.Players[0]);
         Assert.InRange(DateTime.UtcNow - summary.SavedAt, TimeSpan.FromSeconds(-5), TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public void ReadsSessionsFromBeforeTournaments()
+    {
+        _library.Sessions.Save("s1", Sample());
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_folder, "library", ".sessions", "s1.sqlite")};Pooling=False"))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "ALTER TABLE info DROP COLUMN tournament; PRAGMA user_version = 1;";
+            command.ExecuteNonQuery();
+        }
+        var old = _library.Sessions.Open("s1");
+        Assert.Equal(JsonSerializer.Serialize(Sample() with { Tournament = false }), JsonSerializer.Serialize(old));
+        _library.Sessions.Save("s1", old with { Tournament = true });
+        Assert.True(_library.Sessions.Open("s1").Tournament);
     }
 
     [Fact]

@@ -47,7 +47,9 @@ const SET = { name: "Testowy", level: 1, questions: [
   { ...photo("draft", "Niedokończone", "", 1, 0, 0, 0, 1, 1), photo: null },
 ] };
 const text = (id, answer, wrong) => ({ ...photo("text", `Pytanie ${id}?`, answer, 0, 0, 0, 0, 1, 1), id, photo: null, choice: { wrong: [wrong], timeLimit: 0, points: [2] } });
-const SETS = { test: SET, other: { name: "Dodatkowy", level: 2, questions: [text("x1", "Tak", "Nie"), text("x2", "Dobrze", "Źle"), text("x3", "Lewo", "Prawo")] } };
+const SETS = { test: SET, other: { name: "Dodatkowy", level: 2, questions: [text("x1", "Tak", "Nie"), { ...text("x2", "Dobrze", "Źle"), level: 3 }, { ...text("x3", "Lewo", "Prawo"), level: 3 },
+  { ...photo("saturn", "Co to za planeta?", "Saturn", 1, 0, 0.14, 0.5, 0.2, 0.22), id: "x4", level: 1 }] },
+  final: { name: "Finał", level: 1, questions: [text("x5", "Koniec", "Początek")] } };
 const sessions = new Map();
 async function serveLibrary(page) {
   await page.route("**/api/**", (route) => {
@@ -66,7 +68,8 @@ async function serveLibrary(page) {
     }
     if (id) return route.fulfill({ json: SETS[id] });
     return route.fulfill({ json: [
-      { id: "other", name: "Dodatkowy", questionCount: 3, readyCount: 3, readable: true },
+      { id: "other", name: "Dodatkowy", questionCount: 4, readyCount: 4, readable: true },
+      { id: "final", name: "Finał", questionCount: 1, readyCount: 1, readable: true },
       { id: "test", name: SET.name, questionCount: 7, readyCount: 6, readable: true },
     ] });
   });
@@ -325,13 +328,15 @@ try {
   await play("Testowy");
   await gm.getByRole("checkbox", { name: "Dodatkowy" }).check();
   const all = gm.getByLabel("Razem pytań"), share = (name) => gm.getByLabel(`Liczba pytań: ${name}`);
-  assert.equal(await all.inputValue(), "9");
+  assert.equal(await all.inputValue(), "10");
   await all.fill("30");
-  assert.equal(await all.inputValue(), "9", "not more than there are");
+  assert.equal(await all.inputValue(), "10", "not more than there are");
   await all.fill("4");
-  assert.deepEqual([await share("Testowy").inputValue(), await share("Dodatkowy").inputValue()], ["2", "2"], "split equally");
-  await share("Dodatkowy").fill("1");
-  assert.equal(await all.inputValue(), "3", "other proportions are possible");
+  const split = async () => [await share("Testowy").textContent(), await share("Dodatkowy").textContent()];
+  assert.deepEqual(await split(), ["2 z 6", "2 z 4"], "split equally");
+  await all.fill("3");
+  await gm.getByLabel("Proporcja: Testowy").fill("2");
+  assert.deepEqual(await split(), ["2 z 6", "1 z 4"], "split by proportions");
   await gm.getByLabel("Jak w zestawie").check();
   await gm.screenshot({ path: `${OUTPUT}/setup.png` });
   await button(gm, "Zmień punktację").click();
@@ -409,6 +414,63 @@ try {
   assert.deepEqual([await scoreOf("Gracz 1"), await scoreOf("Gracz 2")], [15, 6], "a wrong choice costs points only when a penalty is set");
   await players[0].screenshot({ path: `${OUTPUT}/player-choice-penalty.png` });
   step("the session was interrupted, saved and continued with the same players");
+  await button(gm, "Zakończ sesję").click();
+  await button(gm, "Zakończ").click();
+
+  await play("Dodatkowy");
+  await gm.getByRole("checkbox", { name: "Finał" }).check();
+  await gm.getByLabel("Turniej").check();
+  await gm.screenshot({ path: `${OUTPUT}/setup-tournament.png` });
+  await button(gm, "Otwórz sesję").click();
+  const tournamentCode = await gm.locator(".room-code").textContent();
+  await gm.waitForFunction(() => !document.querySelector("header .error"));
+  await gm.locator(".settings select").selectOption("1");
+  const pair = players.slice(0, 2);
+  for (const [i, p] of pair.entries()) {
+    await p.locator("[name=code]").fill(tournamentCode);
+    await join(p, `Gracz ${i + 1}`);
+    await p.locator(".topics").waitFor();
+  }
+  assert.equal(await players[0].locator("button.topic").count(), 0, "in the lobby the board is only shown");
+  await button(gm, "Start").click();
+  const correct = { x1: "Tak", x2: "Dobrze", x3: "Lewo", x5: "Koniec" };
+  /** Whatever was drawn, `first` answers correctly, then the other one. */
+  const solve = async (first, second) => {
+    await first.locator(".option:enabled, .buzzer:enabled").first().waitFor();
+    const id = /Pytanie (x\d)/.exec(await first.locator(".stage-question").textContent())?.[1];
+    if (id) {
+      for (const p of [first, second]) { await option(p, correct[id]).click(); await option(gm, correct[id]).locator(".pick").nth(p === first ? 0 : 1).waitFor(); }
+      await button(gm, "Pokaż odpowiedź").click();
+    } else {
+      await first.locator(".stage-media").waitFor();
+      await first.locator(".buzzer").click();
+      await button(gm, "Poprawna").click();
+    }
+    await button(gm, "Następne pytanie").click();
+  };
+  await solve(players[1], players[0]);
+  await players[1].getByText("Wybierz następne pytanie!").waitFor();
+  await players[0].getByText("Następne pytanie wybiera Gracz 2").waitFor();
+  assert.equal(await players[0].locator("button.topic").count() + await button(players[0], "Losowe pytanie").count(), 0, "only one player chooses");
+  assert.ok(await players[0].locator("span.topic.empty").count() >= 2, "levels without questions are greyed out");
+  await players[1].screenshot({ path: `${OUTPUT}/player-choosing.png` });
+  await players[0].screenshot({ path: `${OUTPUT}/player-waiting.png` });
+  await gm.screenshot({ path: `${OUTPUT}/gm-choosing.png` });
+  const cell = players[1].locator("button.topic").last(), topic = (await cell.evaluate((b) => `${b.closest("li").querySelector("h3").textContent}, ${b.firstChild.textContent.trim().toLowerCase()}`));
+  await cell.click();
+  await players[0].locator(".stage-topic", { hasText: topic }).waitFor();
+  await solve(players[0], players[1]);
+  await button(players[0], "Losowe pytanie").click();
+  await solve(players[0], players[1]);
+  const last = await gm.locator("button.topic").count() > 0;
+  if (last) await gm.locator("button.topic").first().click(); // The Game Master chooses for the player.
+  await solve(players[1], players[0]);
+  await gm.getByText("Pytanie 5 z 5").waitFor(); // The only question left needs no choosing.
+  await players[1].screenshot({ path: `${OUTPUT}/player-tournament.png` });
+  await gm.waitForFunction(() => document.documentElement.dataset.unsaved === "");
+  const kept = [...sessions.values()].at(-1);
+  assert.deepEqual([kept.tournament, kept.completed, new Set(kept.questions.map((q) => q.id)).size], [true, 4, 5]);
+  step("a tournament: the winner chooses the set and the level");
 
   assert.deepEqual(errors, []);
   console.log("PASSED");

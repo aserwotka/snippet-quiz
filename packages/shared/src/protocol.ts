@@ -1,8 +1,20 @@
+import type { Level } from "./levels.ts";
+
 export const MAX_PLAYERS = 8;
 export const MAX_NICK_LENGTH = 16;
 export const AVATARS = ["🦊", "🐼", "🐸", "🦁", "🐙", "🦉", "🐧", "🐲", "🦄", "🐝", "🐢", "🦖"] as const;
 
-export type Phase = "lobby" | "countdown" | "question" | "answering" | "resuming" | "closed" | "reveal" | "summary";
+export type Phase = "lobby" | "countdown" | "question" | "answering" | "resuming" | "closed" | "reveal" | "choosing" | "preparing" | "summary";
+
+/** A choice on the board of a tournament. `set` is an index in `BoardView.sets`. */
+export interface Cell { set: number; level: Level }
+
+export interface BoardView {
+  /** `left`: how many questions remain on each level, from the easiest. */
+  sets: { name: string; left: number[] }[];
+  chooser: string | null;
+  choosingMs: number;
+}
 
 /** A media item as announced to players. The key is only present once the item may be shown. */
 export interface MediaRef { id: string; key: string; kind: MediaKind }
@@ -38,6 +50,10 @@ export interface PlayerView {
   question: { text: string; media: MediaRef | null } | null;
   answer: { text: string; media: MediaRef | null } | null;
   choice: ChoiceView | null;
+  /** Only in a tournament, in the lobby and while the next question is being chosen. */
+  board: BoardView | null;
+  /** Only in a tournament: where the current question comes from. */
+  topic: { set: string; level: Level } | null;
   /** Grows when the Game Master plays the current film or sound again. */
   replays: number;
   /** The Game Master stopped the film or sound. */
@@ -59,6 +75,8 @@ export type ToGm =
   | { t: "buzz"; question: number }
   /** `ms`: time from the moment the question appeared on this player's screen. */
   | { t: "choose"; question: number; option: number; ms: number }
+  /** Choosing the next question in a tournament; null means a random one. */
+  | { t: "pick"; question: number; cell: Cell | null }
   | { t: "have"; id: string };
 
 /** Precedes the binary chunks of one media item on the media channel. */
@@ -75,6 +93,12 @@ export function parseToGm(raw: unknown): ToGm | null {
   if (m.t === "buzz" && Number.isInteger(m.question)) return { t: "buzz", question: m.question as number };
   if (m.t === "choose" && Number.isInteger(m.question) && Number.isInteger(m.option) && Number.isFinite(m.ms)) {
     return { t: "choose", question: m.question as number, option: m.option as number, ms: m.ms as number };
+  }
+  if (m.t === "pick" && Number.isInteger(m.question)) {
+    const cell = m.cell as Partial<Cell> | null | undefined;
+    if (cell === null) return { t: "pick", question: m.question as number, cell };
+    if (typeof cell === "object" && Number.isInteger(cell.set) && (cell.level === 1 || cell.level === 2 || cell.level === 3))
+      return { t: "pick", question: m.question as number, cell: { set: cell.set!, level: cell.level } };
   }
   if (m.t === "have" && isText(m.id, 64)) return { t: "have", id: m.id };
   if (m.t === "join") {

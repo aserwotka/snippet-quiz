@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import {
-  AVATARS, MAX_NICK_LENGTH, PLAYER_KEY_LENGTH, ROOM_CODE_LENGTH, Stage, VolumeSlider, byScore, normalizeCode, useSecondsLeft, type PlayerView,
+  AVATARS, MAX_NICK_LENGTH, PLAYER_KEY_LENGTH, ROOM_CODE_LENGTH, Stage, VolumeSlider, byScore, normalizeCode, useSecondsLeft, type Cell, type PlayerView,
 } from "@snippet-quiz/shared";
 import { Session, savedKey, type Problem } from "./session.ts";
 
@@ -90,13 +90,15 @@ function JoinForm({ busy, problem }: { busy: boolean; problem: Problem | null })
 }
 
 const choose = (option: number) => session.choose(option);
+const pick = (cell: Cell | null) => session.pick(cell);
 
 function GameScreen({ view, urls, playerKey, online }: { view: PlayerView; urls: ReadonlyMap<string, string>; playerKey: string; online: boolean }) {
   return (
     <>
-      <main className="board"><Stage view={view} urls={urls} onChoose={online ? choose : undefined} /></main>
+      <main className="board"><Stage view={view} urls={urls} onChoose={online ? choose : undefined}
+        onPick={online && view.board?.chooser === view.you ? pick : undefined} /></main>
       <footer>
-        {view.phase !== "summary" && view.mode === "voice" && <Buzzer view={view} online={online} />}
+        {view.phase !== "summary" && view.phase !== "choosing" && view.mode === "voice" && <Buzzer view={view} online={online} />}
         <ul className="players" aria-label="Wyniki">
           {byScore(view.players).map((p) => (
             <li key={p.id} className={[p.id === view.you && "you", p.id === view.answering && "answering", !p.connected && "away"].filter(Boolean).join(" ")}>

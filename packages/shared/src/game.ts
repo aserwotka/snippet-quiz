@@ -1,5 +1,6 @@
 import { PLAYER_KEY_LENGTH, normalizeCode, randomCode } from "./ids.ts";
-import { AVATARS, MAX_NICK_LENGTH, MAX_PLAYERS, type ChoiceView, type JoinError, type MediaRef, type Phase, type PlayerView } from "./protocol.ts";
+import { LEVELS, type Level } from "./levels.ts";
+import { AVATARS, MAX_NICK_LENGTH, MAX_PLAYERS, type BoardView, type Cell, type ChoiceView, type JoinError, type MediaRef, type Phase, type PlayerView } from "./protocol.ts";
 
 export interface Choice {
   options: string[];
@@ -23,14 +24,19 @@ export interface Question {
   questionMedia: MediaRef | null;
   answerMedia: MediaRef | null;
   choice: Choice | null;
+  topic: { setId: string; set: string; level: Level };
 }
 
+/** Time for choosing the next question in a tournament. */
+export const CHOOSING_SECONDS = 20;
 // Lets answers sent at the last moment arrive.
 const GRACE_MS = 500;
 // The largest believable delay between showing a question on the two sides.
 const MAX_DELAY_MS = 2000;
 
 export interface Settings {
+  /** Whoever answers correctly chooses the set and the level of the next question. */
+  tournament?: boolean;
   countdownSeconds: number;
   lockoutSeconds: number;
   /** Counts down again before the question continues after a wrong answer. */
@@ -67,12 +73,20 @@ export class Game {
   private openedAt = 0;
   private picks = new Map<string, { option: number; ms: number }>();
   private gains = new Map<string, number>();
+  /** Who answered the current question correctly; the fastest one after voting. */
+  private winner: string | null = null;
+  /** The player choosing the next question of a tournament. */
+  chooser: string | null = null;
+  private choosingEndsAt = 0;
+  /** All sets of the session, so that the board does not change when one runs out. */
+  private readonly sets: { id: string; name: string }[];
   readonly players: Player[] = [];
 
   /** `questions` are only those still to be played; `saved` continues an earlier session. */
   constructor(private questions: Question[], readonly settings: Settings, private now: () => number = Date.now, private saved: Progress | null = null) {
     if (questions.length === 0) throw new Error("A game needs at least one question");
     this.index = saved?.completed ?? 0;
+    this.sets = [...new Map(questions.map(({ topic }) => [topic.setId, { id: topic.setId, name: topic.set }])).values()].sort((a, b) => a.name.localeCompare(b.name));
     for (const p of saved?.players ?? []) this.players.push({ ...p, connected: false, lockedUntil: 0, provisional: 0, ownTime: false });
   }
 
@@ -80,6 +94,8 @@ export class Game {
   get resumed() { return this.saved !== null; }
   get total() { return (this.saved?.completed ?? 0) + this.questions.length; }
   questionAt(index: number): Question | undefined { return this.questions[index - (this.saved?.completed ?? 0)]; }
+  /** In the order of the game; a tournament changes the order of the questions not played yet. */
+  get order(): readonly Question[] { return this.questions; }
   get question(): Question { return this.questionAt(this.index)!; }
 
   /** An interrupted question does not count: it will be asked again from the beginning. */
@@ -123,6 +139,8 @@ export class Game {
     if (at < 0) return;
     this.players.splice(at, 1);
     this.picks.delete(id);
+    if (this.winner === id) this.winner = null;
+    if (this.chooser === id) this.pick(null, null);
     if (this.answering === id) { this.answering = null; this.phase = "question"; }
   }
 
@@ -132,11 +150,42 @@ export class Game {
     if (this.phase !== "reveal") return;
     if (this.index + 1 >= this.total) { this.phase = "summary"; return; }
     this.index++;
-    this.beginCountdown();
+    if (!this.settings.tournament) return this.beginCountdown();
+    const chooser = this.winner && this.player(this.winner);
+    this.phase = "choosing";
+    this.replays = 0;
+    this.paused = false;
+    if (chooser && chooser.connected && this.topicsLeft > 1) {
+      this.chooser = chooser.id;
+      this.choosingEndsAt = this.now() + CHOOSING_SECONDS * 1000;
+    } else this.pick(null, null);
   }
+
+  private get left() { return this.questions.slice(this.index - (this.saved?.completed ?? 0)); }
+  private get topicsLeft() { return new Set(this.left.map(({ topic }) => `${topic.level} ${topic.setId}`)).size; }
+
+  /**
+   * Chooses the next question of a tournament. `by` is the player, or null for the Game Master.
+   * Without a cell it is random: the questions were shuffled when the session was prepared.
+   */
+  pick(by: string | null, cell: Cell | null): boolean {
+    if (this.phase !== "choosing" || (by !== null && by !== this.chooser)) return false;
+    const setId = cell && this.sets[cell.set]?.id;
+    const at = cell ? this.left.findIndex(({ topic }) => topic.setId === setId && topic.level === cell.level) : 0;
+    if (at < 0) return false;
+    const current = this.index - (this.saved?.completed ?? 0);
+    this.questions.splice(current, 0, ...this.questions.splice(current + at, 1));
+    this.chooser = null;
+    this.phase = "preparing";
+    return true;
+  }
+
+  /** Called when the players have the media of the chosen question, which could not be sent earlier. */
+  begin() { if (this.phase === "preparing") this.beginCountdown(); }
 
   private beginCountdown() {
     this.answering = null;
+    this.winner = null;
     this.picks.clear();
     this.gains.clear();
     for (const p of this.players) { p.lockedUntil = 0; p.provisional = 0; p.ownTime = p.connected; }
@@ -153,6 +202,7 @@ export class Game {
   tick(): boolean {
     const at = this.nextChangeAt;
     if (at === null || this.now() < at) return false;
+    if (this.phase === "choosing") return this.pick(null, null);
     if (this.phase === "countdown") this.openedAt = this.now();
     this.phase = this.countingDown ? "question" : "closed";
     return true;
@@ -161,6 +211,7 @@ export class Game {
   /** When `tick` will have something to do. */
   get nextChangeAt(): number | null {
     if (this.countingDown) return this.countdownEndsAt;
+    if (this.phase === "choosing") return this.choosingEndsAt;
     const limit = this.question.choice?.limitSeconds;
     return this.phase === "question" && limit ? this.openedAt + limit * 1000 + GRACE_MS : null;
   }
@@ -194,7 +245,7 @@ export class Game {
     this.answering = null;
     if (correct) {
       this.showAnswer();
-      if (player) player.score += this.question.points;
+      if (player) { player.score += this.question.points; this.winner = player.id; }
       return;
     }
     let continuesAt = this.now();
@@ -223,6 +274,7 @@ export class Game {
     const { choice, penalty } = this.question;
     if (!choice) return;
     const correct = [...this.picks].filter(([, pick]) => pick.option === choice.correct).sort(([, a], [, b]) => a.ms - b.ms);
+    this.winner = correct[0]?.[0] ?? null;
     correct.forEach(([id], place) => {
       const points = choice.points[Math.min(place, choice.points.length - 1)] ?? 0;
       this.gains.set(id, points);
@@ -270,12 +322,23 @@ export class Game {
       answering: this.answering,
       countdownMs: this.countingDown ? Math.max(0, this.countdownEndsAt - now) : 0,
       lockedMs: Math.max(0, (this.player(id)?.lockedUntil ?? 0) - now),
-      mode: this.question.choice ? "choice" : "voice",
+      // While choosing, the next question is not known yet.
+      mode: this.phase !== "choosing" && this.question.choice ? "choice" : "voice",
       choice: showQuestion ? this.choiceView() : null,
+      board: this.settings.tournament && (this.phase === "lobby" || this.phase === "choosing") ? this.boardView() : null,
+      topic: this.settings.tournament && (showQuestion || this.phase === "countdown" || this.phase === "preparing") ? { set: this.question.topic.set, level: this.question.topic.level } : null,
       question: showQuestion ? { text, media: questionMedia } : null,
       answer: this.phase === "reveal" ? { text: answer, media: answerMedia } : null,
       replays: this.replays,
       paused: this.paused,
+    };
+  }
+
+  private boardView(): BoardView {
+    return {
+      sets: this.sets.map(({ id, name }) => ({ name, left: LEVELS.map((level) => this.left.filter(({ topic }) => topic.setId === id && topic.level === level).length) })),
+      chooser: this.chooser,
+      choosingMs: this.chooser ? Math.max(0, this.choosingEndsAt - this.now()) : 0,
     };
   }
 
@@ -292,9 +355,9 @@ export class Game {
     };
   }
 
-  /** Media every player should have by now, most urgent first: this question and the next one. */
+  /** Media every player should have by now, most urgent first: this question and, if already known, the next one. */
   wantedMedia(): string[] {
-    if (this.phase === "summary") return [];
-    return [this.question, this.questionAt(this.index + 1)].flatMap((q) => q ?? []).flatMap((q) => [q.questionMedia, q.answerMedia]).flatMap((m) => (m ? [m.id] : []));
+    if (this.phase === "summary" || this.phase === "choosing") return [];
+    return [this.question, this.settings.tournament ? undefined : this.questionAt(this.index + 1)].flatMap((q) => q ?? []).flatMap((q) => [q.questionMedia, q.answerMedia]).flatMap((m) => (m ? [m.id] : []));
   }
 }

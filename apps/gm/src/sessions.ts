@@ -2,23 +2,30 @@ import { ApiError, api, isReady, type Question, type QuizSet, type SavedSession,
 import { levelOf, type Level } from "./levels.ts";
 
 /** A question of a session, with the scoring of this session. */
-export interface Item { setId: string; question: Question; level: Level }
+export interface Item { setId: string; setName: string; question: Question; level: Level }
 
 /** Everything needed to open a session, new or continued. */
-export interface SessionPlan { id: string; name: string; items: Item[]; previous: SavedSession | null }
+export interface SessionPlan { id: string; name: string; items: Item[]; previous: SavedSession | null; tournament: boolean }
 
-/** Splits the questions equally. What one set cannot give is taken from the others. */
-export function distribute(total: number, available: number[]): number[] {
-  const counts = available.map(() => 0);
-  let left = Math.min(total, available.reduce((a, b) => a + b, 0));
+/** Splits the questions between sets by their proportions. What one set cannot give is split again between the others. */
+export function distribute(total: number, sets: { available: number; weight: number }[]): number[] {
+  const counts = sets.map(() => 0);
+  let left = Math.min(total, sets.reduce((sum, s) => sum + s.available, 0));
+  let open = sets.map((s, i) => ({ ...s, i }));
   while (left > 0) {
-    const open = available.flatMap((max, i) => (counts[i]! < max ? [i] : []));
-    const share = Math.max(1, Math.floor(left / open.length));
-    for (const i of open) {
-      const added = Math.min(share, available[i]! - counts[i]!, left);
-      counts[i]! += added;
-      left -= added;
+    const weights = open.reduce((sum, s) => sum + s.weight, 0);
+    const shares = open.map((s) => ({ ...s, share: (left * s.weight) / weights }));
+    const full = shares.filter((s) => s.share >= s.available);
+    if (full.length === 0) {
+      for (const s of shares) counts[s.i] = Math.floor(s.share);
+      left -= shares.reduce((sum, s) => sum + Math.floor(s.share), 0);
+      // The remaining few go where rounding down took the most.
+      const byLoss = [...shares].sort((a, b) => (b.share % 1) - (a.share % 1));
+      for (const s of byLoss.slice(0, left)) counts[s.i]!++;
+      break;
     }
+    for (const s of full) { counts[s.i] = s.available; left -= s.available; }
+    open = open.filter((s) => !full.some((f) => f.i === s.i));
   }
   return counts;
 }
@@ -36,7 +43,7 @@ function shuffle<T>(values: readonly T[]): T[] {
 export function draw(sets: { id: string; set: QuizSet; count: number }[], random: boolean): Item[] {
   const chosen = sets.flatMap(({ id, set, count }) => {
     const ready = set.questions.filter(isReady);
-    return (random ? shuffle(ready) : ready).slice(0, count).map((question) => ({ setId: id, question, level: levelOf(question, set) }));
+    return (random ? shuffle(ready) : ready).slice(0, count).map((question) => ({ setId: id, setName: set.name, question, level: levelOf(question, set) }));
   });
   return random ? shuffle(chosen) : chosen;
 }
@@ -62,7 +69,7 @@ export async function loadSession(id: string): Promise<{ plan: SessionPlan; miss
   }
   const items = rest.flatMap((entry) => {
     const set = sets.get(entry.set), question = set?.questions.find((q) => q.id === entry.id);
-    return set && question && isReady(question) ? [{ setId: entry.set, question: withScoring(question, entry), level: levelOf(question, set) }] : [];
+    return set && question && isReady(question) ? [{ setId: entry.set, setName: set.name, question: withScoring(question, entry), level: levelOf(question, set) }] : [];
   });
-  return { plan: { id, name: previous.name, items, previous }, missing: rest.length - items.length };
+  return { plan: { id, name: previous.name, items, previous, tournament: previous.tournament }, missing: rest.length - items.length };
 }
