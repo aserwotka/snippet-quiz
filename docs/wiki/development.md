@@ -14,10 +14,10 @@ Windows, Node.js 26, .NET 10 SDK, Microsoft Edge (tests), WebView2 Runtime. FFmp
 | `npm run build` | Builds `apps/player` and `apps/gm` |
 | `npm run build:desktop` | The above plus the C# application |
 | `npm run typecheck`, `npm test` | Types; game rules |
-| `npm run test:library` | C# library: files, database, ZIP |
+| `npm run test:library` | C# library: files, databases of sets and sessions, ZIP |
 | `npm run e2e` | Whole game in Edge; screenshots in `e2e/output` |
 | `npm run e2e:editor` | Editor of films and sounds with the real library and FFmpeg, without a window |
-| `npm run e2e:desktop` | The Windows application: editor, restart, export, import, recycle bin, game while minimised |
+| `npm run e2e:desktop` | The Windows application: editor, restart, export, import, recycle bin, game continued after a crash and while minimised |
 
 In PowerShell with script execution disabled, use `npm.cmd` instead of `npm`.
 
@@ -36,9 +36,10 @@ The GM's interface connects to `VITE_SIGNALING_URL`, set at build time; the defa
 - **Saving while dragging.** `Autosave` must never start the next save right after the previous one: it once saved 50 times a second while the mouse moved. A test guards this.
 - **Stopped FFmpeg.** Windows keeps its output file locked for a moment, so erasing is repeated.
 - **Seeking while dragging.** Setting `currentTime` on every mouse move interrupts hundreds of reads, and a media element can fail for a moment. `ClipEditor` starts the next seek only after the previous one and loads the film again after an error. The user sometimes saw such an error on 2026-12-30; it could not be reproduced, so the cause is not certain, and the message now shows its code.
+- **A GM who disappears without a goodbye.** After a crash the player's browser reports the lost connection only after about 30 s; then the page reconnects by itself.
 - **Closing the window.** WinForms reports `UserClosing` only for the X button; other programs cause `TaskManagerClosing`. `MainForm` waits for unsaved changes in both cases.
 - **Blob bodies.** WebView2 may not pass a `Blob` request body to the application, so `api.ts` sends an `ArrayBuffer`.
-- **Tests and the user's sets.** `SNIPPET_QUIZ_LIBRARY` points the application to another folder. Automated tests must always set it. They leave their folders in `e2e/output` and in the build output, both ignored by git. `e2e:desktop` also leaves a removed set in the Windows recycle bin.
+- **Tests and the user's sets.** `SNIPPET_QUIZ_LIBRARY` points the application to another folder. Automated tests must always set it. They leave their folders in `e2e/output` and in the build output, both ignored by git. `e2e:desktop` also leaves a removed set and a removed session in the Windows recycle bin.
 - **Testing while the application is open.** Its files are locked, so build elsewhere with `dotnet build apps/desktop -c Release -o <folder>` and set `SNIPPET_QUIZ_EXE` for `e2e:desktop`.
 - **LF/CRLF warnings** from git on Windows are harmless.
 

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
+using static SnippetQuiz.Library.Database;
 
 namespace SnippetQuiz.Library;
 
@@ -8,8 +9,9 @@ namespace SnippetQuiz.Library;
 internal static partial class QuizFile
 {
     public const string FileName = "quiz.sqlite";
-    private const int FormatVersion = 4;
-    // Version 2 had only photos, version 3 had no multiple choice. They are upgraded with the next save.
+    private const int FormatVersion = 5;
+    // Version 2 had only photos, version 3 had no multiple choice,
+    // version 4 had no penalties in multiple choice. They are upgraded with the next save.
     private const int OldestVersion = 2;
     private const int MaxQuestions = 1000;
 
@@ -23,11 +25,6 @@ internal static partial class QuizFile
 
     public static void Validate(QuizSet set)
     {
-        static void Require(bool condition, string message)
-        {
-            if (!condition) throw new InvalidQuizException(message);
-        }
-
         Require(!string.IsNullOrWhiteSpace(set.Name) && set.Name.Length <= 80, "Invalid set name");
         Require(set.Questions is not null && set.Questions.Count <= MaxQuestions, "Too many questions");
         Require(set.Questions!.Select(q => q?.Id).Distinct().Count() == set.Questions!.Count, "Duplicate question ids");
@@ -57,20 +54,12 @@ internal static partial class QuizFile
         }
     }
 
-    // Without pooling the file is released at once, so the folder can be moved or archived.
-    private static SqliteConnection Open(string path, SqliteOpenMode mode)
-    {
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = mode, Pooling = false }.ToString());
-        connection.Open();
-        return connection;
-    }
-
     /// <summary>Replaces the whole content in one transaction: a failure leaves the previous version.</summary>
     public static void Write(string path, QuizSet set)
     {
         Validate(set);
         using var db = Open(path, SqliteOpenMode.ReadWriteCreate);
-        CheckVersion(db, allowEmpty: true);
+        CheckVersion(db, OldestVersion, FormatVersion, allowEmpty: true);
         using var transaction = db.BeginTransaction();
         Execute(db, $"""
             DROP TABLE IF EXISTS info;
@@ -107,13 +96,14 @@ internal static partial class QuizFile
         try
         {
             using var db = Open(path, SqliteOpenMode.ReadOnly);
-            var version = CheckVersion(db, allowEmpty: false);
+            var version = CheckVersion(db, OldestVersion, FormatVersion, allowEmpty: false);
             using var info = db.CreateCommand();
             info.CommandText = "SELECT name FROM info";
             var name = info.ExecuteScalar() as string ?? "";
             using var command = db.CreateCommand();
             command.CommandText = $"""
-                SELECT id, type, name, text, answer, points, penalty, photo, crop_x, crop_y, crop_width, crop_height,
+                SELECT id, type, name, text, answer, points,
+                    {(version == 4 ? "CASE WHEN wrong IS NULL THEN penalty ELSE 0 END" : "penalty")}, photo, crop_x, crop_y, crop_width, crop_height,
                     {(version < 3 ? "NULL, NULL, NULL, NULL, NULL, NULL, NULL" : "question_file, question_start, question_end, answer_file, answer_start, answer_end, source")},
                     {(version < 4 ? "NULL, NULL, NULL" : "time_limit, order_points, wrong")}
                 FROM question ORDER BY position LIMIT {MaxQuestions + 1}
@@ -137,23 +127,5 @@ internal static partial class QuizFile
         {
             throw new InvalidQuizException("The database of the question set is damaged", e);
         }
-    }
-
-    private static long CheckVersion(SqliteConnection db, bool allowEmpty)
-    {
-        using var command = db.CreateCommand();
-        command.CommandText = "PRAGMA user_version";
-        var version = (long)command.ExecuteScalar()!;
-        if (version is not (>= OldestVersion and <= FormatVersion) && !(allowEmpty && version == 0))
-            throw new InvalidQuizException($"Unsupported format version {version}");
-        return version;
-    }
-
-    private static void Execute(SqliteConnection db, string sql, params (string Name, object? Value)[] parameters)
-    {
-        using var command = db.CreateCommand();
-        command.CommandText = sql;
-        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value ?? DBNull.Value);
-        command.ExecuteNonQuery();
     }
 }

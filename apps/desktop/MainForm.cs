@@ -62,7 +62,10 @@ internal sealed class MainForm : Form, IFileDialogs
         var sets = Environment.GetEnvironmentVariable("SNIPPET_QUIZ_LIBRARY")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Snippet-Quiz");
         var library = new QuizLibrary(sets, path => Invoke(() =>
-            FileSystem.DeleteDirectory(path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin)));
+        {
+            if (Directory.Exists(path)) FileSystem.DeleteDirectory(path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
+            else FileSystem.DeleteFile(path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
+        }));
 
         var core = _webView.CoreWebView2;
         new InterfaceServer(environment, new LibraryApi(library, _sources, this), root).Attach(core);
@@ -94,7 +97,7 @@ internal sealed class MainForm : Form, IFileDialogs
         _closing = true;
         try
         {
-            if (await ReadStateAsync("session") == "open" && !Confirm("Zamknąć grę? Trwająca sesja zostanie zakończona.")) return;
+            if (await ReadStateAsync("session") == "open" && !Confirm("Zamknąć grę? Sesję z graczami możesz później wczytać ze strony głównej.")) return;
             for (var i = 0; i < 50 && (await ReadStateAsync("unsaved") == "yes" || await ReadStateAsync("cutting") == "yes"); i++) await Task.Delay(100);
             if (await ReadStateAsync("cutting") == "yes" && !Confirm("Trwa wycinanie fragmentów filmu. Zamknąć i z nich zrezygnować?")) return;
             if (await ReadStateAsync("unsaved") != "" && !Confirm("Ostatnie zmiany nie zostały zapisane. Zamknąć mimo to?")) return;

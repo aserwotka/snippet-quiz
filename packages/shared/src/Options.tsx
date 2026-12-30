@@ -36,7 +36,7 @@ export function Options({ view, onChoose }: { view: PlayerView; onChoose?: ((opt
                 <span className="option-picks">
                   {choice.picks.filter((p) => p.option === option).map(({ id }) => {
                     const player = view.players.find((p) => p.id === id), gain = choice.gains.find((g) => g.id === id);
-                    return player && <span key={id} className="pick"><span className="avatar">{player.avatar}</span>{player.nick}{gain && <strong>+{gain.points}</strong>}</span>;
+                    return player && <span key={id} className="pick"><span className="avatar">{player.avatar}</span>{player.nick}{gain && <strong className={gain.points < 0 ? "loss" : ""}>{gain.points < 0 ? `−${-gain.points}` : `+${gain.points}`}</strong>}</span>;
                   })}
                 </span>
               </button>

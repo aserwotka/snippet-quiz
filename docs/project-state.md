@@ -10,7 +10,9 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 - Video and audio questions are deployed and the user is happy with them. Their remarks of 2026-12-30 are built and deployed: dropping films onto a question, recovering from player errors in the fragment editor, cutting in the background, separate coloured timelines, a cover and a sound when someone buzzes, stopping and restarting a film by the GM, an optional countdown after a wrong answer.
 - After every change of the protocol the player page must be deployed and the application rebuilt together.
 - Multiple choice questions are built, tested and deployed; the user has not tried them yet.
-- Next: remarks on them, then saved sessions with several question sets.
+- Saved sessions, several question sets in a session, changing the scoring for one session, and penalties in multiple choice are built and tested. They need a deployment, and the user has not tried them yet.
+- One scoring for all sets is built and tested, not deployed either.
+- Everything from the original requirements is built; difficulty levels and the tournament mode were added by the user on 2026-12-30 for later. Next: a game with real players, then including FFmpeg with the application.
 
 ## Overview
 
@@ -23,7 +25,7 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 | Joining over the internet | works; played with 2 real players, not yet with more |
 | Quiz editor, export and import | works |
 | Multiple choice questions | works; not yet played with real players |
-| Saving and loading sessions | not started |
+| Saving and continuing sessions, several sets, scoring of a session | works; not yet used with real players |
 
 ## Constants
 
@@ -37,7 +39,7 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 ### Question sets
 - The start page lists the sets: play, edit, export, remove; create and import.
 - Sets are folders in `%USERPROFILE%\Snippet-Quiz`. Folder names have no spaces.
-- A question has a photo with a selected rectangle, or fragments of a film or a recording, and a text, an answer, points and a penalty, and optionally a name that only the GM sees in the list. Unfinished questions are kept but left out of the game; the GM is warned about them before playing.
+- A question has a photo with a selected rectangle, or fragments of a film or a recording, and a text, an answer, points and a penalty, and optionally a name that only the GM sees in the list. Unfinished questions are kept but left out of the game; the GM is told about them when preparing a session. The penalty is off (0) in every new question.
 - A photo is copied into the set, reduced to 1920 px on the longer side with its proportions kept. The original file is only read.
 - Files are chosen with a button or dropped onto the question.
 - For a film or a recording the GM chooses a question fragment and an answer fragment, or one for both, each up to 120 s. They are cut out in the background, so other questions can be edited meanwhile, reduced to at most 720p and stored in the set. They can be changed later while the original file is in its place.
@@ -46,15 +48,20 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 - A removed set goes to the Windows recycle bin. Replaced photos and fragments stay in the set's folder but are not exported.
 
 ### Session
-- The GM starts a session from a set and gets a 5-character code and a link for the players.
+- The GM presses "Graj" next to a set and prepares a session: which sets, how many questions in total (split equally between the sets) or from each set, and the order: random (default) or as in the sets, from the first question. Questions do not repeat within a session.
+- One scoring for all sets, set with "Punktacja" on the start page and on by default: 10 for "Kto pierwszy", 10, 5, 3, 2, 1, 0 for "Głosowanie", no penalty. It is applied to the questions of every new session; what is written in the sets stays there but is not used, and the editor does not show it. When it is turned off, the scoring of the questions is used and these values are given only to new questions.
+- Before opening the session the GM can change points and penalties of the drawn questions, also one penalty for all. This is saved in the session, never in the sets.
+- After opening the GM gets a 5-character code and a link for the players.
 - In the lobby the GM sets the countdown (1-10 s, default 3) and the lockout after a wrong answer (0-60 s, default 5).
 - The countdown runs before every question and, if the GM turns it on, also before continuing after a wrong answer. The question stays on the screen then, and the lockout is counted from the end of the countdown.
 - The GM sees a preview of the players' screen, the question, the full answer, the scores, and who has already downloaded the next question.
 - Once the game has started, the GM can correct scores by one point at a time. The GM can remove players in the lobby or after they disconnect.
-- Scores are not carried over between sessions.
 - A summary appears after the last question. The GM and the players can then return to the start page.
 - The GM can end a session at any time, after a confirmation. Players are told that it has ended.
-- The whole state is in the memory of the GM's application. Closing it ends the session.
+- The session is saved automatically from the moment the first player joins, after every change of the scores. After a crash at most the current question is lost.
+- Saved sessions are listed on the start page with the scores. The GM can continue an unfinished one or remove it (to the Windows recycle bin).
+- A continued session starts in the lobby. An interrupted question is asked again from the beginning, and its penalties are taken back. The code and the link stay the same, players keep nicknames, avatars and scores, and new ones can join. The GM sees the keys of absent players.
+- Questions removed or made unfinished since then are left out after a warning.
 
 ### Players
 - A player joins with the session code, a nickname (up to 16 characters, unique in the session) and one of 12 avatars.
@@ -63,37 +70,44 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 - After losing the connection the page keeps trying to reconnect.
 - If the browser blocks WebRTC or the connection fails, the player sees advice on what to do.
 
-### Voice questions
+### Voice questions ("Kto pierwszy" in the editor)
 1. A player buzzes with the "Zgłaszam się" button or the space bar. The first buzz to reach the GM wins.
 2. A sound is played, and the question is dimmed under a large "Odpowiada: nick". Everyone else's buzzer is greyed out. There is no queue.
 3. The GM marks the answer. A correct one scores and reveals the answer. A wrong one subtracts the penalty, if any, and locks out only that player for a while; the others can buzz immediately (or after the optional countdown).
 4. The GM can reveal the answer at any time.
 5. A film or a sound starts by itself, stops while someone is answering and continues after a wrong answer. The GM can stop it, continue it and play it from the beginning. Everyone sets their own volume, also of the buzz signal.
 
-### Multiple choice questions
+### Multiple choice questions ("Głosowanie" in the editor)
 1. A question has 2-6 options, one correct, and optionally a photo, a film or a sound. The options are shuffled in every game, in the same order for everyone.
 2. Players choose with the mouse or the keys 1-6. A choice is final, and everyone sees at once who chose what.
 3. The time limit is set per question: 20 s by default, 5-600 s or none. It starts when the question appears, also when there is a film.
 4. Choosing ends when the time is up or everyone present has chosen. The GM then reveals the correct option; until then nobody sees it.
-5. Points are a list by the order of correct answers, e.g. 4, 2, 1, 0; further players get the last value. There is no penalty.
+5. Points are a list by the order of correct answers, 10, 5, 3, 2, 1, 0 by default; further players get the last value. A wrong choice costs the penalty of the question, off by default; no choice costs nothing.
 6. The order is decided by the time on each player's own screen, so a slow connection does not matter. After returning during a question the GM's clock is used.
 
 ## Agreed, not built yet
 
-### Scoring
-- Before a session the GM can review the questions and change their scoring. The change is saved in the session, not in the question set.
+### Difficulty levels
 
-### Sessions
-- The GM selects one or more question sets, the number of questions and the proportions between sets (equal by default).
-- The order is random, or optionally the same as in the set. Questions do not repeat within a session.
-- A session can be saved to the GM's disk and loaded later. Players return with their keys.
+Three levels. A set is "Łatwy" by default. The uniform scoring is then set per level; defaults:
 
-### Data
-- **Session:** a separate SQLite file with players, scores, scoring changes, used questions and references to question sets.
+| Level | Kto pierwszy | Głosowanie |
+|---|---|---|
+| 1, Łatwy | 10 | 10, 5, 3, 2, 1, 0 |
+| 2, medium | 20 | 20, 10, 5, 3, 2, 0 |
+| 3, hard | 30 | 30, 15, 8, 4, 2, 0 |
+
+Every question has a level. The GM can set one level for a whole set, which all its questions then get by default, or mix levels inside one set.
+
+### Tournament mode
+
+- Players see the sets of the session and the three difficulty levels in each.
+- The first question is drawn. Whoever answers correctly chooses the set and the level of the next one. If nobody does, the next question is drawn.
+- A level without questions left is greyed out in its set; a set without questions left is greyed out as a whole.
+
+To settle: who chooses after a "Głosowanie" with several correct answers (the fastest?), whether there is a time limit for choosing, and what happens when the chooser leaves. Media of the next question can no longer be sent in advance, since it is not known.
 
 ## Next steps
-
-1. Saved sessions, several question sets, scoring review.
 
 At any time: a game with films and more players. Before giving the application to other people: include FFmpeg with it (now it must be installed separately). Merge `prototype` into `main` when the user decides it is ready, e.g. after that game.
 

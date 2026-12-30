@@ -38,6 +38,28 @@ public sealed record Question(
     }
 }
 
+/// <param name="OrderPoints">For a multiple choice question; null for one answered aloud.</param>
+/// <param name="Set">Name of the folder of the question set.</param>
+public sealed record SessionQuestion(string Set, string Id, int Points, int Penalty, IReadOnlyList<int>? OrderPoints);
+
+public sealed record SessionPlayer(string Id, string Key, string Nick, string Avatar, int Score);
+
+public sealed record SessionSettings(int CountdownSeconds, int LockoutSeconds, bool CountdownAfterWrong);
+
+/// <summary>A game that can be continued later. It only refers to question sets and never changes them.</summary>
+/// <param name="Code">Kept, so that players return with the same link.</param>
+/// <param name="Secret">Proves to the signalling service that the code is ours.</param>
+/// <param name="Completed">How many of the first questions have been played.</param>
+/// <param name="Questions">In the order of the game, with their scoring in this session.</param>
+public sealed record Session(
+    string Name, string Code, string Secret, int Completed, SessionSettings Settings,
+    IReadOnlyList<SessionPlayer> Players, IReadOnlyList<SessionQuestion> Questions);
+
+public sealed record SessionScore(string Nick, string Avatar, int Score);
+
+/// <param name="Readable">False when the file is damaged or comes from a newer version of the application.</param>
+public sealed record SessionSummary(string Id, string Name, DateTime SavedAt, int Completed, int Total, IReadOnlyList<SessionScore> Players, bool Readable);
+
 public sealed record QuizSet(string Name, IReadOnlyList<Question> Questions);
 
 /// <param name="Id">Name of the folder that holds the set.</param>

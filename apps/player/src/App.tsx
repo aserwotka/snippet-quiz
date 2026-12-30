@@ -14,6 +14,7 @@ const PROBLEMS: Record<Problem, string> = {
   room_full: "Zbyt wiele osób łączy się naraz. Spróbuj ponownie za chwilę.",
   replaced: "Ta gra jest otwarta w innym oknie. Graj tam albo dołącz ponownie tutaj.",
   ended: "Mistrz Gry zakończył sesję.",
+  saved: "Mistrz Gry przerwał i zapisał grę. Gdy ją wznowi, wejdź tym samym linkiem i kliknij „Wróć do gry”. Twoje punkty zostaną zachowane.",
   full: "W tej grze jest już komplet graczy.",
   nick_taken: "Ten nick jest zajęty. Wybierz inny albo wróć do gry swoim kluczem.",
   bad_nick: `Podaj nick o długości do ${MAX_NICK_LENGTH} znaków.`,
@@ -82,7 +83,7 @@ function JoinForm({ busy, problem }: { busy: boolean; problem: Problem | null })
         )}
         <button className="primary" disabled={!ready || busy}>{busy ? "Łączenie…" : returning ? "Wróć do gry" : "Dołącz"}</button>
         <button type="button" onClick={() => setReturning(!returning)}>{returning ? "Dołącz jako nowy gracz" : "Mam już klucz gracza"}</button>
-        {problem && <p className="error" role="alert">{PROBLEMS[problem]}</p>}
+        {problem && <p className={problem === "saved" ? "" : "error"} role="alert">{PROBLEMS[problem]}</p>}
       </form>
     </main>
   );

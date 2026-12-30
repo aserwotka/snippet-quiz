@@ -15,9 +15,9 @@ export interface Choice {
 export interface Question {
   text: string;
   answer: string;
-  /** Points and penalty apply to questions answered aloud. */
+  /** For a question answered aloud. */
   points: number;
-  /** Subtracted after a wrong answer; 0 or more. */
+  /** Subtracted after a wrong answer, aloud or chosen; 0 turns it off. */
   penalty: number;
   /** Both are null in a question with text only. */
   questionMedia: MediaRef | null;
@@ -37,8 +37,16 @@ export interface Settings {
   countdownAfterWrong: boolean;
 }
 
-export interface Player {
-  id: string; key: string; nick: string; avatar: string; score: number; connected: boolean; lockedUntil: number;
+/** What is kept about a player between openings of a session. */
+export interface SavedPlayer { id: string; key: string; nick: string; avatar: string; score: number }
+
+/** `completed`: number of questions whose answer has been revealed. */
+export interface Progress { completed: number; players: SavedPlayer[] }
+
+export interface Player extends SavedPlayer {
+  connected: boolean; lockedUntil: number;
+  /** Score changes of the unfinished question. They are not saved, because that question will be asked again. */
+  provisional: number;
   /** The player's own time counts only if they were present when the question appeared. */
   ownTime: boolean;
 }
@@ -49,7 +57,8 @@ export interface Player {
  */
 export class Game {
   phase: Phase = "lobby";
-  index = 0;
+  /** Number of the current question in the whole session, from 0. */
+  index: number;
   answering: string | null = null;
   countdownEndsAt = 0;
   replays = 0;
@@ -60,11 +69,26 @@ export class Game {
   private gains = new Map<string, number>();
   readonly players: Player[] = [];
 
-  constructor(readonly questions: Question[], readonly settings: Settings, private now: () => number = Date.now) {
+  /** `questions` are only those still to be played; `saved` continues an earlier session. */
+  constructor(private questions: Question[], readonly settings: Settings, private now: () => number = Date.now, private saved: Progress | null = null) {
     if (questions.length === 0) throw new Error("A game needs at least one question");
+    this.index = saved?.completed ?? 0;
+    for (const p of saved?.players ?? []) this.players.push({ ...p, connected: false, lockedUntil: 0, provisional: 0, ownTime: false });
   }
 
-  get question(): Question { return this.questions[this.index]!; }
+  /** Continues a session loaded from the disk. */
+  get resumed() { return this.saved !== null; }
+  get total() { return (this.saved?.completed ?? 0) + this.questions.length; }
+  questionAt(index: number): Question | undefined { return this.questions[index - (this.saved?.completed ?? 0)]; }
+  get question(): Question { return this.questionAt(this.index)!; }
+
+  /** An interrupted question does not count: it will be asked again from the beginning. */
+  get progress(): Progress {
+    return {
+      completed: this.index + (this.phase === "reveal" || this.phase === "summary" ? 1 : 0),
+      players: this.players.map(({ id, key, nick, avatar, score, provisional }) => ({ id, key, nick, avatar, score: score - provisional })),
+    };
+  }
   player(id: string) { return this.players.find((p) => p.id === id); }
 
   join(request: { key?: string; nick?: string; avatar?: string }): Player | JoinError {
@@ -82,7 +106,7 @@ export class Game {
     if (this.players.length >= MAX_PLAYERS) return "full";
     const avatar = (AVATARS as readonly string[]).includes(request.avatar ?? "") ? request.avatar! : AVATARS[0];
     const player: Player = {
-      id: randomCode(8), key: randomCode(PLAYER_KEY_LENGTH), nick, avatar, score: 0, connected: true, lockedUntil: 0, ownTime: false,
+      id: randomCode(8), key: randomCode(PLAYER_KEY_LENGTH), nick, avatar, score: 0, connected: true, lockedUntil: 0, provisional: 0, ownTime: false,
     };
     this.players.push(player);
     return player;
@@ -106,7 +130,7 @@ export class Game {
 
   next() {
     if (this.phase !== "reveal") return;
-    if (this.index + 1 >= this.questions.length) { this.phase = "summary"; return; }
+    if (this.index + 1 >= this.total) { this.phase = "summary"; return; }
     this.index++;
     this.beginCountdown();
   }
@@ -115,7 +139,7 @@ export class Game {
     this.answering = null;
     this.picks.clear();
     this.gains.clear();
-    for (const p of this.players) { p.lockedUntil = 0; p.ownTime = p.connected; }
+    for (const p of this.players) { p.lockedUntil = 0; p.provisional = 0; p.ownTime = p.connected; }
     this.phase = "countdown";
     this.replays = 0;
     this.paused = false;
@@ -181,6 +205,7 @@ export class Game {
     }
     if (!player) return;
     player.score -= this.question.penalty;
+    player.provisional -= this.question.penalty;
     // Counted from the moment the others can buzz, otherwise the countdown would use the lockout up.
     player.lockedUntil = continuesAt + this.settings.lockoutSeconds * 1000;
   }
@@ -194,7 +219,8 @@ export class Game {
   private showAnswer() {
     this.phase = "reveal";
     this.paused = false;
-    const { choice } = this.question;
+    for (const p of this.players) p.provisional = 0;
+    const { choice, penalty } = this.question;
     if (!choice) return;
     const correct = [...this.picks].filter(([, pick]) => pick.option === choice.correct).sort(([, a], [, b]) => a.ms - b.ms);
     correct.forEach(([id], place) => {
@@ -202,6 +228,12 @@ export class Game {
       this.gains.set(id, points);
       this.adjustScore(id, points);
     });
+    if (!penalty) return;
+    for (const [id, pick] of this.picks) {
+      if (pick.option === choice.correct) continue;
+      this.gains.set(id, -penalty);
+      this.adjustScore(id, -penalty);
+    }
   }
 
   /** The film or sound now on the players' screens, if any. */
@@ -232,7 +264,7 @@ export class Game {
     return {
       phase: this.phase,
       number: this.index + 1,
-      total: this.questions.length,
+      total: this.total,
       players: this.players.map(({ id, nick, avatar, score, connected }) => ({ id, nick, avatar, score, connected })),
       you: id,
       answering: this.answering,
@@ -263,6 +295,6 @@ export class Game {
   /** Media every player should have by now, most urgent first: this question and the next one. */
   wantedMedia(): string[] {
     if (this.phase === "summary") return [];
-    return this.questions.slice(this.index, this.index + 2).flatMap((q) => [q.questionMedia, q.answerMedia]).flatMap((m) => (m ? [m.id] : []));
+    return [this.question, this.questionAt(this.index + 1)].flatMap((q) => q ?? []).flatMap((q) => [q.questionMedia, q.answerMedia]).flatMap((m) => (m ? [m.id] : []));
   }
 }

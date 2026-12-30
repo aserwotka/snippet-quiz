@@ -1,21 +1,22 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { MAX_SET_NAME, api, type QuizSetSummary } from "./api.ts";
+import { byScore } from "@snippet-quiz/shared";
+import { MAX_SET_NAME, api, type QuizSetSummary, type SessionSummary } from "./api.ts";
 import { Confirm, Dialog } from "./Dialog.tsx";
+import { ScoringDialog } from "./ScoringDialog.tsx";
+import { loadSession, type SessionPlan } from "./sessions.ts";
+import { questionCount } from "./words.ts";
 
-interface Props { onEdit: (id: string) => Promise<void>; onPlay: (id: string) => Promise<void> }
+interface Props { onEdit: (id: string) => Promise<void>; onPlay: (id: string) => Promise<void>; onResume: (plan: SessionPlan) => Promise<void> }
 
-/** Polish plural forms: 1 pytanie, 2 pytania, 5 pytań. */
-export function questionCount(n: number): string {
-  const few = n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14);
-  return `${n} ${n === 1 ? "pytanie" : few ? "pytania" : "pytań"}`;
-}
-
-export function Home({ onEdit, onPlay }: Props) {
+export function Home({ onEdit, onPlay, onResume }: Props) {
   const [sets, setSets] = useState<QuizSetSummary[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [creating, setCreating] = useState(false);
-  const [incomplete, setIncomplete] = useState<QuizSetSummary | null>(null);
+  const [scoring, setScoring] = useState(false);
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [incomplete, setIncomplete] = useState<{ plan: SessionPlan; missing: number } | null>(null);
+  const [removing, setRemoving] = useState<SessionSummary | null>(null);
   const [deleting, setDeleting] = useState<QuizSetSummary | null>(null);
 
   const run = useCallback(async (failure: string, action: () => Promise<string | void>) => {
@@ -30,10 +31,20 @@ export function Home({ onEdit, onPlay }: Props) {
     }
     setBusy(false);
   }, []);
-  const refresh = useCallback(async () => setSets(await api.list()), []);
+  const refresh = useCallback(async () => {
+    const [all, saved] = await Promise.all([api.list(), api.listSessions()]);
+    setSets(all);
+    setSessions(saved);
+  }, []);
   useEffect(() => { void run("Nie udało się wczytać zestawów. Uruchom aplikację ponownie.", refresh); }, [run, refresh]);
 
-  const play = (s: QuizSetSummary) => run("Nie udało się przygotować gry. Otwórz zestaw i sprawdź zdjęcia.", () => onPlay(s.id));
+  const RESUME_FAILED = "Nie udało się wczytać sesji. Sprawdź, czy zestawy z jej pytaniami nadal istnieją i mają swoje zdjęcia i filmy.";
+  const resume = (s: SessionSummary) => run(RESUME_FAILED, async () => {
+    const loaded = await loadSession(s.id);
+    if (loaded.plan.items.length === 0) throw new Error("No questions left to play");
+    if (loaded.missing > 0) return setIncomplete(loaded);
+    await onResume(loaded.plan);
+  });
 
   const importSet = () => run("Nie udało się zaimportować pliku. Sprawdź, czy to zestaw wyeksportowany ze Snippet Quiz.", async () => {
     const added = await api.import();
@@ -48,6 +59,7 @@ export function Home({ onEdit, onPlay }: Props) {
         <h1>Snippet Quiz</h1>
         <button className="primary" disabled={busy} onClick={() => setCreating(true)}>Nowy zestaw</button>
         <button disabled={busy} onClick={importSet}>Importuj</button>
+        <button disabled={busy} onClick={() => setScoring(true)}>Punktacja</button>
       </header>
       {message && <p className={message.error ? "error" : "muted"} role={message.error ? "alert" : "status"}>{message.text}</p>}
       {sets?.length === 0 && <p className="panel">Nie masz jeszcze żadnych pytań. Utwórz nowy zestaw albo zaimportuj plik od znajomego.</p>}
@@ -64,7 +76,7 @@ export function Home({ onEdit, onPlay }: Props) {
             {s.readable && (
               <>
                 <button className="primary" disabled={busy || s.readyCount === 0} title={s.readyCount === 0 ? "Zestaw nie ma jeszcze gotowych pytań" : undefined}
-                  onClick={() => (s.readyCount < s.questionCount ? setIncomplete(s) : void play(s))}>Graj</button>
+                  onClick={() => run("Nie udało się wczytać zestawów.", () => onPlay(s.id))}>Graj</button>
                 <button disabled={busy} onClick={() => run("Nie udało się otworzyć zestawu.", () => onEdit(s.id))}>Edytuj</button>
                 <button disabled={busy} onClick={() => run("Nie udało się zapisać pliku. Sprawdź, czy na dysku jest miejsce.", async () => {
                   if (await api.export(s.id)) return `Wyeksportowano zestaw „${s.name}”`;
@@ -75,14 +87,39 @@ export function Home({ onEdit, onPlay }: Props) {
           </li>
         ))}
       </ul>
+      {sessions.length > 0 && <h2>Zapisane sesje</h2>}
+      <ul>
+        {sessions.map((s) => (
+          <li key={s.id} className="panel" aria-label={`Sesja: ${s.name}`}>
+            <div>
+              <h3>{s.readable ? s.name : "Uszkodzona sesja"}</h3>
+              <p className={s.readable ? "muted" : "error"}>
+                {!s.readable ? "Nie można odczytać tej sesji. Plik jest uszkodzony albo pochodzi z innej wersji gry."
+                  : `${s.completed >= s.total ? "Zakończona" : `Rozegrane pytania: ${s.completed} z ${s.total}`}, ${new Date(s.savedAt).toLocaleString("pl-PL", { dateStyle: "medium", timeStyle: "short" })}`}
+              </p>
+              <p className="scores">{byScore(s.players).map((p) => <span key={p.nick}><span className="avatar">{p.avatar}</span> {p.nick} <strong>{p.score}</strong></span>)}</p>
+            </div>
+            {s.readable && s.completed < s.total && <button className="primary" disabled={busy} onClick={() => resume(s)}>Wznów</button>}
+            <button disabled={busy} onClick={() => setRemoving(s)}>Usuń</button>
+          </li>
+        ))}
+      </ul>
+      {removing && (
+        <Confirm title="Usunąć zapisaną sesję?" text="Sesja trafi do Kosza Windows. Zestawy pytań pozostaną bez zmian." confirm="Usuń"
+          onCancel={() => setRemoving(null)} onConfirm={() => {
+            setRemoving(null);
+            void run("Nie udało się usunąć sesji.", async () => { await api.removeSession(removing.id); await refresh(); });
+          }} />
+      )}
+      {scoring && <ScoringDialog onClose={() => setScoring(false)} />}
       {creating && <NewSet onClose={() => setCreating(false)} onCreate={(name) => {
         setCreating(false);
         void run("Nie udało się utworzyć zestawu.", async () => onEdit((await api.create(name)).id));
       }} />}
       {incomplete && (
-        <Confirm title="Zestaw ma niedokończone pytania" confirm="Graj mimo to"
-          text={`Niedokończone pytania zostaną pominięte (${incomplete.questionCount - incomplete.readyCount} z ${incomplete.questionCount}).`}
-          onCancel={() => setIncomplete(null)} onConfirm={() => { setIncomplete(null); void play(incomplete); }} />
+        <Confirm title="Brakuje części pytań" confirm="Graj bez nich"
+          text={`Liczba pytań usuniętych albo niedokończonych od czasu zapisania sesji: ${incomplete.missing}. Znikną z tej sesji, gdy ją wznowisz.`}
+          onCancel={() => setIncomplete(null)} onConfirm={() => { setIncomplete(null); void run(RESUME_FAILED, () => onResume(incomplete.plan)); }} />
       )}
       {deleting && (
         <Confirm title={`Usunąć zestaw „${deleting.name}”?`} text="Zestaw trafi do Kosza Windows, skąd można go przywrócić." confirm="Usuń"

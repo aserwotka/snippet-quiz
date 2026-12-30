@@ -45,6 +45,8 @@ try {
   step("server is up");
 
   await gm.goto(`http://localhost:${PORT}`);
+  const uniform = async (on) => { await button("Punktacja").click(); await gm.getByLabel("Jednakowa punktacja").setChecked(on); await button("Gotowe").click(); };
+  await uniform(false);
   await button("Nowy zestaw").click();
   await gm.getByLabel("Nazwa zestawu").fill("Filmy");
   await button("Utwórz").click();
@@ -202,7 +204,8 @@ try {
   await gm.getByText("Nie można odczytać tego pliku").waitFor();
   step("a wrong file is reported");
 
-  await gm.getByLabel("Zamknięte").check();
+  await gm.getByLabel("Głosowanie").check();
+  assert.equal(await gm.getByLabel("Punkty za kolejne").inputValue(), "10, 5, 3, 2, 1, 0");
   await gm.getByText("Do dokończenia: treść pytania, wszystkie odpowiedzi").waitFor();
   await gm.getByLabel("Treść pytania").fill("Ile to 2 + 2?");
   await gm.getByLabel("Poprawna odpowiedź").fill("4");
@@ -217,8 +220,8 @@ try {
   await gm.getByLabel("Punkty za kolejne").fill("5-3-x");
   await gm.getByText("Wpisz od 1 do 8 liczb").waitFor();
   await gm.getByLabel("Punkty za kolejne").fill("5-3-1");
-  await gm.getByLabel("Na głos").check();
-  await gm.getByLabel("Zamknięte").check();
+  await gm.getByLabel("Kto pierwszy").check();
+  await gm.getByLabel("Głosowanie").check();
   await gm.screenshot({ path: "e2e/output/choice-editor.png" });
   await saved();
   assert.deepEqual((await library()).at(-1).choice, { wrong: ["3", "5"], timeLimit: 45, points: [5, 3, 1] });

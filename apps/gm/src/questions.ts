@@ -1,5 +1,6 @@
 import { encryptMedia, newMediaKey, randomCode, type MediaKind, type MediaRef, type Question } from "@snippet-quiz/shared";
-import { isReady, mediaUrl, type Choice, type Crop, type QuizSet } from "./api.ts";
+import { mediaUrl, type Choice, type Crop } from "./api.ts";
+import type { Item } from "./sessions.ts";
 
 const MAX_STORED_SIDE = 1920;
 const MAX_FRAGMENT_SIDE = 1280;
@@ -47,8 +48,8 @@ function shuffled(answer: string, { wrong, timeLimit, points }: Choice): NonNull
   return { options: options.map((o) => o.text), correct: options.findIndex((o) => o.correct), limitSeconds: timeLimit, points };
 }
 
-/** Turns the finished questions of a set into a game. */
-export async function prepareGame(setId: string, set: QuizSet): Promise<Prepared> {
+/** Turns finished questions, possibly from several sets, into a game. */
+export async function prepareGame(items: Item[]): Promise<Prepared> {
   const media: Prepared["media"] = new Map(), urls: Prepared["urls"] = new Map();
   const recent = new Map<string, ReturnType<Load>>();
 
@@ -69,7 +70,7 @@ export async function prepareGame(setId: string, set: QuizSet): Promise<Prepared
     return { id, key, kind };
   };
   const addBlob = (blob: Blob) => add("photo", URL.createObjectURL(blob), async () => blob);
-  const read = async (name: string, headers?: HeadersInit) => {
+  const readFrom = async (setId: string, name: string, headers?: HeadersInit) => {
     const response = await fetch(mediaUrl(setId, name), { headers });
     if (!response.ok) throw new Error(`Missing media ${name}`);
     return response.blob();
@@ -77,7 +78,8 @@ export async function prepareGame(setId: string, set: QuizSet): Promise<Prepared
 
   const questions: Question[] = [];
   // One at a time, so that large sets do not decode all photos at once.
-  for (const q of set.questions.filter(isReady)) {
+  for (const { setId, question: q } of items) {
+    const read = (name: string, headers?: HeadersInit) => readFrom(setId, name, headers);
     const { type, photo, crop, clip } = q;
     const base = { text: q.text, answer: q.answer, points: q.points, penalty: q.penalty, choice: q.choice && shuffled(q.answer, q.choice) };
     if (clip) {

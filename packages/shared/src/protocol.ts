@@ -50,8 +50,8 @@ export type ToPlayer =
   | { t: "welcome"; key: string }
   | { t: "rejected"; reason: JoinError }
   | { t: "replaced" }
-  /** The Game Master closed the session: do not try to reconnect. */
-  | { t: "ended" }
+  /** The Game Master closed the session: do not try to reconnect. A saved one may be opened again with the same code. */
+  | { t: "ended"; saved?: boolean }
   | { t: "view"; view: PlayerView };
 
 export type ToGm =

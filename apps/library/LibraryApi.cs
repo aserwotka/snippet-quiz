@@ -83,6 +83,10 @@ public sealed class LibraryApi(QuizLibrary library, MediaSources sources, IFileD
                 case ("POST", ["import"]):
                     var archive = await dialogs.ChooseImportFileAsync();
                     return Ok(new { set = archive is null ? null : library.Import(archive) });
+                case ("GET", ["sessions"]): return Ok(library.Sessions.List());
+                case ("GET", ["sessions", var id]): return Ok(library.Sessions.Open(id));
+                case ("PUT", ["sessions", var id]): library.Sessions.Save(id, Parse<Session>(body)); return new ApiResponse(204);
+                case ("DELETE", ["sessions", var id]): library.Sessions.Recycle(id); return new ApiResponse(204);
                 default: return new ApiResponse(404);
             }
         }

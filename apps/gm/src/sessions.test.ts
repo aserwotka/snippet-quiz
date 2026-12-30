@@ -1,0 +1,45 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { api, ApiError, type Question, type SavedSession } from "./api.ts";
+import { distribute, draw, loadSession } from "./sessions.ts";
+
+const question = (id: string, patch: Partial<Question> = {}): Question => ({
+  id, type: "photo", name: "", text: "T", answer: "A", points: 1, penalty: 0, photo: "a.webp", crop: { x: 0, y: 0, width: 1, height: 1 }, clip: null, choice: null, ...patch,
+});
+const set = (prefix: string, count: number) => ({ name: prefix, questions: Array.from({ length: count }, (_, i) => question(`${prefix}${i}`)) });
+afterEach(() => { vi.restoreAllMocks(); });
+
+it("splits questions equally and fills in for small sets", () => {
+  expect(distribute(30, [100, 100, 100])).toEqual([10, 10, 10]);
+  expect(distribute(10, [100, 100, 100])).toEqual([4, 3, 3]);
+  expect(distribute(30, [100, 4])).toEqual([26, 4]);
+  expect(distribute(99, [3, 2])).toEqual([3, 2]);
+  expect(distribute(5, [])).toEqual([]);
+});
+
+it("draws the requested numbers without repetitions or unfinished questions", () => {
+  const a = set("a", 20), b = set("b", 5);
+  a.questions.push(question("draft", { text: "" }));
+  for (let i = 0; i < 20; i++) {
+    const ids = draw([{ id: "A", set: a, count: 20 }, { id: "B", set: b, count: 2 }], true).map((x) => x.question.id);
+    expect(new Set(ids).size).toBe(22);
+    expect(ids).not.toContain("draft");
+  }
+  expect(draw([{ id: "A", set: a, count: 2 }, { id: "B", set: b, count: 1 }], false).map((x) => x.question.id)).toEqual(["a0", "a1", "b0"]);
+});
+
+it("continues with the unplayed questions and the scoring of the session", async () => {
+  const entry = (set: string, id: string, orderPoints: number[] | null = null) => ({ set, id, points: 9, penalty: 4, orderPoints });
+  const choice = { wrong: ["B"], timeLimit: 0, points: [1] };
+  const saved: SavedSession = {
+    name: "S", code: "ABCDE", secret: "x", completed: 1, players: [], settings: { countdownSeconds: 3, lockoutSeconds: 5, countdownAfterWrong: false },
+    questions: [entry("gone", "played"), entry("A", "a0"), entry("A", "removed"), entry("A", "choice", [5, 3]), entry("gone", "x"), entry("A", "changed")],
+  };
+  vi.spyOn(api, "openSession").mockResolvedValue(saved);
+  vi.spyOn(api, "open").mockImplementation(async (id) => {
+    if (id !== "A") throw new ApiError(404, "");
+    return { name: "A", questions: [question("choice", { choice }), question("changed", { choice }), question("a0")] };
+  });
+  const { plan, missing } = await loadSession("s1");
+  expect(missing).toBe(2);
+  expect(plan.items.map(({ question: q }) => [q.id, q.points, q.penalty, q.choice?.points])).toEqual([["a0", 9, 4, undefined], ["choice", 9, 4, [5, 3]], ["changed", 1, 0, [1]]]);
+});

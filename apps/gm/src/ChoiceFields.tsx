@@ -1,24 +1,17 @@
 import { useState } from "react";
 import type { Choice, Question } from "./api.ts";
+import { PointsListField } from "./NumberInput.tsx";
 
 export const MAX_OPTION_LENGTH = 200;
-const MAX_WRONG = 5, MAX_PLACES = 8, DEFAULT_LIMIT = 20;
-export const DEFAULT_CHOICE: Choice = { wrong: ["", "", ""], timeLimit: DEFAULT_LIMIT, points: [4, 2, 1, 0] };
+const MAX_WRONG = 5, DEFAULT_LIMIT = 20;
+export const newChoice = (points: number[]): Choice => ({ wrong: ["", "", ""], timeLimit: DEFAULT_LIMIT, points });
 
-/** Accepts for example "4, 2, 1, 0" or "4-2-1-0". Null when it is not a list of points. */
-export function parsePoints(text: string): number[] | null {
-  const parts = text.split(/[\s,;-]+/).filter(Boolean);
-  if (parts.length < 1 || parts.length > MAX_PLACES || !parts.every((p) => /^\d{1,4}$/.test(p) && Number(p) <= 1000)) return null;
-  return parts.map(Number);
-}
-
-interface Props { answer: string; choice: Choice; onChange: (patch: Partial<Question>) => void }
+interface Props { answer: string; choice: Choice; showPoints: boolean; onChange: (patch: Partial<Question>) => void }
 
 /** Options, time limit and points of a multiple choice question. */
-export function ChoiceFields({ answer, choice, onChange }: Props) {
+export function ChoiceFields({ answer, choice, showPoints, onChange }: Props) {
   const { wrong, timeLimit, points } = choice;
   // Kept as text while typing, so that unfinished values are possible for a moment.
-  const [pointsText, setPointsText] = useState(points.join(", "));
   const [limitText, setLimitText] = useState(String(timeLimit || DEFAULT_LIMIT));
   const patch = (change: Partial<Choice>) => onChange({ choice: { ...choice, ...change } });
   const setLimit = (text: string) => {
@@ -47,13 +40,7 @@ export function ChoiceFields({ answer, choice, onChange }: Props) {
         </label>
         <label className="no-limit"><input type="checkbox" checked={!timeLimit} onChange={(e) => { setLimitText(String(DEFAULT_LIMIT)); patch({ timeLimit: e.target.checked ? 0 : DEFAULT_LIMIT }); }} /> Bez limitu</label>
       </div>
-      <label className="field">Punkty za kolejne poprawne odpowiedzi
-        <input value={pointsText} aria-invalid={!parsePoints(pointsText)} onBlur={() => setPointsText(points.join(", "))}
-          onChange={(e) => { setPointsText(e.target.value); const next = parsePoints(e.target.value); if (next) patch({ points: next }); }} />
-        <small className={parsePoints(pointsText) ? "muted" : "error"}>
-          {parsePoints(pointsText) ? "Najszybszy gracz dostaje pierwszą wartość, następny drugą itd. Pozostali dostają ostatnią." : "Wpisz od 1 do 8 liczb oddzielonych przecinkami, np. 4, 2, 1, 0."}
-        </small>
-      </label>
+      {showPoints && <PointsListField label="Punkty za kolejne poprawne odpowiedzi" value={points} onChange={(next) => patch({ points: next })} />}
     </>
   );
 }

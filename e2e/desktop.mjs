@@ -53,6 +53,9 @@ try {
 
   let { child, page: gm } = await launch();
   await gm.getByText("Nie masz jeszcze żadnych pytań").waitFor();
+  await button(gm, "Punktacja").click();
+  await gm.getByLabel("Jednakowa punktacja").uncheck();
+  await button(gm, "Gotowe").click();
   await button(gm, "Nowy zestaw").click();
   await gm.getByLabel("Nazwa zestawu").fill("Mój pierwszy: quiz");
   await button(gm, "Utwórz").click();
@@ -133,6 +136,7 @@ try {
   await button(gm, "Początek tutaj").first().click();
   await button(gm, "Zapisz fragmenty").click();
   await gm.waitForFunction(() => Math.abs(document.querySelector(".clip-preview video")?.duration - 10) < 0.2);
+  await gm.getByLabel("Odpowiedź").fill("Film");
   await button(gm, "Wróć do zestawów").click();
   step("a fragment of a film cut");
 
@@ -154,7 +158,8 @@ try {
 
   await retry(async () => assert.ok((await fetch(SERVICE)).ok));
   await button(gm, "Graj").click();
-  await button(gm, "Graj mimo to").click(); // The set has an unfinished question.
+  await gm.getByLabel("Jak w zestawie").check();
+  await button(gm, "Otwórz sesję").click();
   const code = await gm.locator(".room-code").textContent();
   await gm.waitForFunction(() => !document.querySelector("header .error"));
   const player = await browser.newPage();
@@ -164,6 +169,22 @@ try {
   await button(player, "Dołącz").click();
   await gm.getByText("gotowy").waitFor();
   await button(gm, "Start").click();
+  await player.locator(".buzzer:enabled").click();
+  await button(gm, "Poprawna").click();
+  await gm.getByLabel("Punkty: Ola", { exact: true }).getByText("10").waitFor();
+  await gm.waitForFunction(() => document.documentElement.dataset.unsaved === "");
+  // A crash in the middle of the game: nothing has a chance to say goodbye.
+  execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
+  ({ child, page: gm } = await launch());
+  const session = gm.getByRole("listitem", { name: /^Sesja: / });
+  await session.getByText("Rozegrane pytania: 1 z 2").waitFor();
+  await button(session, "Wznów").click();
+  assert.equal(await gm.locator(".room-code").textContent(), code);
+  // The browser needs about half a minute to notice that the connection is dead; then the page returns by itself.
+  await gm.getByText("gotowy").waitFor({ timeout: 50_000 });
+  assert.equal(await gm.getByLabel("Punkty: Ola", { exact: true }).textContent(), "10");
+  step("the session continues after the application was killed");
+  await button(gm, "Wznów grę").click();
   execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -Name W -Namespace N -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int c);'; [N.W]::ShowWindow((Get-Process -Id ${child.pid}).MainWindowHandle, 6)`], { stdio: "ignore" });
   await player.locator(".stage-media").waitFor();
   const [width, height] = await player.locator(".stage-media").evaluate(async (i) => { await i.decode(); return [i.naturalWidth, i.naturalHeight]; });
@@ -172,6 +193,14 @@ try {
   await player.locator(".buzzer:enabled").click();
   await player.locator(".stage-floor", { hasText: "Odpowiadasz!" }).waitFor();
   step("played with the window minimised");
+
+  await button(gm, "Zakończ sesję").click();
+  await button(gm, "Zakończ").click();
+  await button(session, "Usuń").click();
+  await button(gm.getByRole("dialog"), "Usuń").click();
+  await session.waitFor({ state: "detached" });
+  assert.deepEqual(readdirSync(`${LIBRARY}/.sessions`), []);
+  step("the saved session was moved to the recycle bin");
 
   assert.ok(readFileSync(`${WORK}/original.png`).equals(photo), "the original photo is untouched");
   assert.ok(existsSync(`${LIBRARY}/Mój-pierwszy-quiz/quiz.sqlite`));

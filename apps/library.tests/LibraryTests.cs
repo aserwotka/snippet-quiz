@@ -140,6 +140,24 @@ public sealed class LibraryTests : IFileDialogs
     }
 
     [Fact]
+    public void HiddenPenaltiesOfVersion4AreTurnedOff()
+    {
+        var id = _library.Create("Quiz").Id;
+        var choice = Photo("c", null) with { Penalty = 2, Choice = new Choice(["B"], 20, [1]) };
+        _library.Save(id, new QuizSet("Quiz", [choice, Photo("v", null) with { Penalty = 2 }]));
+        Assert.Equal([2, 2], _library.Open(id).Questions.Select(q => q.Penalty));
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(Root, id, "quiz.sqlite")};Pooling=False"))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "PRAGMA user_version = 4";
+            command.ExecuteNonQuery();
+        }
+        // In version 4 the penalty of a multiple choice question was stored, but neither shown nor used.
+        Assert.Equal([0, 2], _library.Open(id).Questions.Select(q => q.Penalty));
+    }
+
+    [Fact]
     public void DamagedSetIsListedButDoesNotBreakTheOthers()
     {
         CreateSample();
@@ -197,5 +215,14 @@ public sealed class LibraryTests : IFileDialogs
         Assert.True((await Call("POST", $"{url}/export")).Body.GetProperty("done").GetBoolean());
         Assert.Equal("Nowa (2)", (await Call("POST", "/api/import")).Body.GetProperty("set").GetProperty("name").GetString());
         Assert.Equal(2, (await Call("GET", "/api/sets")).Body.GetArrayLength());
+
+        const string session = """{"name":"S","code":"ABCDE","secret":"x","completed":0,"settings":{"countdownSeconds":3,"lockoutSeconds":5,"countdownAfterWrong":false},"players":[],"questions":[{"set":"a","id":"q","points":1,"penalty":0,"orderPoints":null}]}""";
+        Assert.Equal(204, (await Call("PUT", "/api/sessions/S1", session)).Status);
+        Assert.Equal(session, (await Call("GET", "/api/sessions/S1")).Body.GetRawText());
+        Assert.Equal(1, (await Call("GET", "/api/sessions")).Body.GetArrayLength());
+        Assert.Equal(400, (await Call("PUT", "/api/sessions/S1", """{"name":"S"}""")).Status);
+        Assert.Equal(404, (await Call("GET", "/api/sessions/..%2FS1")).Status);
+        Assert.Equal(204, (await Call("DELETE", "/api/sessions/S1")).Status);
+        Assert.Equal(404, (await Call("GET", "/api/sessions/S1")).Status);
     }
 }

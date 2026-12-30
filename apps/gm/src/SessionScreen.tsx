@@ -15,19 +15,21 @@ export function SessionScreen({ host, onExit }: { host: Host; onExit: () => void
       <header>
         <h1>Snippet Quiz</h1>
         {!host.online && <p className="error" role="status">Brak połączenia z usługą kojarzącą. Nowi gracze nie mogą teraz dołączyć, próbujemy ponownie…</p>}
+        {host.saveStatus === "failed" && <p className="error" role="alert">Nie udało się zapisać sesji. Sprawdź, czy na dysku jest miejsce. <button onClick={() => host.retrySaving()}>Spróbuj ponownie</button></p>}
         <Invite code={host.code} />
-        {game.phase !== "summary" && <EndSession needsConfirmation={game.players.length > 0} onExit={onExit} />}
+        {game.phase !== "summary" && <EndSession host={host} onExit={onExit} />}
       </header>
       <main>
         <section className="preview" aria-label="Podgląd ekranu graczy">
           <div className="preview-title"><h2>Gracze widzą teraz</h2><VolumeSlider /></div>
           <div className="screen"><Stage view={view} urls={host.prepared.urls} /></div>
         </section>
+        {game.phase === "lobby" && game.resumed && <p className="panel">Wznawiasz sesję od pytania {game.index + 1} z {game.total}. Gracze wracają tym samym linkiem i swoim kluczem, który widać na liście graczy.</p>}
         {game.phase === "lobby" ? <LobbySettings host={host} /> : game.phase !== "summary" && (
           <section className="panel question">
-            <p className="muted">Pytanie {game.index + 1} z {game.questions.length}, {game.question.choice
+            <p className="muted">Pytanie {game.index + 1} z {game.total}, {game.question.choice
               ? `punkty za kolejne poprawne odpowiedzi: ${game.question.choice.points.join(", ")}`
-              : `za poprawną odpowiedź ${game.question.points} pkt, za błędną ${-game.question.penalty || 0} pkt`}</p>
+              : `za poprawną odpowiedź ${game.question.points} pkt`}{game.question.penalty > 0 && `, za błędną −${game.question.penalty} pkt`}</p>
             <h2>{game.question.text}</h2>
             <p className="answer">Odpowiedź: <strong>{game.question.answer}</strong></p>
           </section>
@@ -41,13 +43,14 @@ export function SessionScreen({ host, onExit }: { host: Host; onExit: () => void
   );
 }
 
-function EndSession({ needsConfirmation, onExit }: { needsConfirmation: boolean; onExit: () => void }) {
+function EndSession({ host, onExit }: { host: Host; onExit: () => void }) {
   const [asking, setAsking] = useState(false);
   return (
     <>
-      <button onClick={() => (needsConfirmation ? setAsking(true) : onExit())}>Zakończ sesję</button>
+      <button onClick={() => (host.game.players.length > 0 ? setAsking(true) : onExit())}>Zakończ sesję</button>
       {asking && (
-        <Confirm title="Zakończyć sesję?" text="Gracze zostaną rozłączeni, a punkty przepadną." cancel="Graj dalej" confirm="Zakończ"
+        <Confirm title="Zakończyć sesję?" text={host.saveStatus === "failed" ? "Gracze zostaną rozłączeni. Sesji nie udało się zapisać, więc ostatnie punkty przepadną."
+          : "Gracze zostaną rozłączeni. Sesja jest zapisana i możesz ją później wznowić na stronie głównej. Przerwane pytanie zacznie się wtedy od nowa."} cancel="Graj dalej" confirm="Zakończ"
           onCancel={() => setAsking(false)} onConfirm={onExit} />
       )}
     </>
@@ -97,15 +100,15 @@ function LobbySettings({ host }: { host: Host }) {
 
 function Controls({ host, answering }: { host: Host; answering: Player | undefined }) {
   const { game } = host;
-  const last = game.index + 1 >= game.questions.length;
-  const nextIndex = game.phase === "lobby" ? 0 : game.index + 1;
+  const last = game.index + 1 >= game.total;
+  const nextIndex = game.phase === "lobby" ? game.index : game.index + 1;
   const waiting = game.players.filter((p) => p.connected && !host.isReady(p.id, nextIndex));
   const waitingNote = (game.phase === "lobby" || (game.phase === "reveal" && !last)) && waiting.length > 0 && (
     <p className="muted" role="status">Pobierają następne pytanie: {waiting.map((p) => p.nick).join(", ")}</p>
   );
   return (
     <section className="controls" aria-label="Sterowanie">
-      {game.phase === "lobby" && <button className="primary" disabled={!game.players.some((p) => p.connected)} onClick={() => host.act((g) => g.start())}>Start</button>}
+      {game.phase === "lobby" && <button className="primary" disabled={!game.players.some((p) => p.connected)} onClick={() => host.act((g) => g.start())}>{game.resumed ? "Wznów grę" : "Start"}</button>}
       {game.countingDown && <p className="muted">Odliczanie…</p>}
       {game.phase === "question" && !game.question.choice && <p>Czekamy na zgłoszenie</p>}
       {(game.phase === "question" || game.phase === "closed") && game.question.choice && <p>Odpowiedzi: {game.chosen} z {game.players.length}</p>}
@@ -143,13 +146,13 @@ function Players({ host }: { host: Host }) {
 function PlayerRow({ host, player }: { host: Host; player: Player }) {
   const { game } = host;
   const locked = useSecondsLeft(Math.max(0, player.lockedUntil - Date.now()), player.lockedUntil);
-  const ready = host.isReady(player.id, Math.min(game.phase === "lobby" ? 0 : game.index + 1, game.questions.length - 1));
-  const status = !player.connected ? "rozłączony" : player.id === game.answering ? "odpowiada" : locked > 0 ? `blokada ${locked} s` : ready ? "gotowy" : "pobiera";
+  const ready = host.isReady(player.id, game.phase === "lobby" ? game.index : Math.min(game.index + 1, game.total - 1));
+  const status = !player.connected ? `rozłączony, klucz: ${player.key}` : player.id === game.answering ? "odpowiada" : locked > 0 ? `blokada ${locked} s` : ready ? "gotowy" : "pobiera";
   return (
     <li className={player.id === game.answering ? "answering" : player.connected ? "" : "away"}>
       <span className="avatar">{player.avatar}</span>
       <div><strong>{player.nick}</strong><small className="muted">{status}</small></div>
-      {game.phase !== "lobby" && (
+      {(game.phase !== "lobby" || game.resumed) && (
         <>
           <button aria-label={`Odejmij punkt: ${player.nick}`} onClick={() => host.act((g) => g.adjustScore(player.id, -1))}>−</button>
           <output aria-label={`Punkty: ${player.nick}`}>{player.score}</output>

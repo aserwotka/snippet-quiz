@@ -46,6 +46,9 @@ const SET = { name: "Testowy", questions: [
   { ...photo("text", "Ile to 2 + 2?", "4", 0, 0, 0, 0, 1, 1), photo: null, choice: { wrong: ["3", "5"], timeLimit: 5, points: [3] } },
   { ...photo("draft", "Niedokończone", "", 1, 0, 0, 0, 1, 1), photo: null },
 ] };
+const text = (id, answer, wrong) => ({ ...photo("text", `Pytanie ${id}?`, answer, 0, 0, 0, 0, 1, 1), id, photo: null, choice: { wrong: [wrong], timeLimit: 0, points: [2] } });
+const SETS = { test: SET, other: { name: "Dodatkowy", questions: [text("x1", "Tak", "Nie"), text("x2", "Dobrze", "Źle"), text("x3", "Lewo", "Prawo")] } };
+const sessions = new Map();
 async function serveLibrary(page) {
   await page.route("**/api/**", (route) => {
     const film = /media\/(\w+)\.mp4$/.exec(route.request().url())?.[1];
@@ -53,8 +56,19 @@ async function serveLibrary(page) {
     const file = /media\/(\w+)\.svg$/.exec(route.request().url())?.[1];
     // Edge decodes SVG only through <img>, so the fixtures are converted to PNG beforehand.
     if (file) return route.fulfill({ contentType: "image/png", body: PHOTOS[file] });
-    if (route.request().url().endsWith("/api/sets")) return route.fulfill({ json: [{ id: "test", name: SET.name, questionCount: 7, readyCount: 6, readable: true }] });
-    return route.fulfill({ json: SET });
+    const [, kind, id] = /api\/(\w+)\/?(\w*)$/.exec(route.request().url()), method = route.request().method();
+    if (kind === "sessions") {
+      if (method === "PUT") sessions.set(id, route.request().postDataJSON());
+      if (method === "DELETE") sessions.delete(id);
+      if (method !== "GET") return route.fulfill({ status: 204 });
+      if (id) return route.fulfill({ json: sessions.get(id) });
+      return route.fulfill({ json: [...sessions].map(([id, s]) => ({ id, name: s.name, savedAt: new Date().toISOString(), completed: s.completed, total: s.questions.length, readable: true, players: s.players.map(({ nick, avatar, score }) => ({ nick, avatar, score })) })) });
+    }
+    if (id) return route.fulfill({ json: SETS[id] });
+    return route.fulfill({ json: [
+      { id: "other", name: "Dodatkowy", questionCount: 3, readyCount: 3, readable: true },
+      { id: "test", name: SET.name, questionCount: 7, readyCount: 6, readable: true },
+    ] });
   });
 }
 const PHOTOS = {};
@@ -104,10 +118,20 @@ try {
 
   const gm = await open("gm", GM_URL);
   await gm.getByText("7 pytań, niedokończone: 1").waitFor();
-  await button(gm, "Graj").click();
+  const play = (name) => button(gm.getByRole("listitem", { name, exact: true }), "Graj").click();
+  const uniform = async (on) => {
+    await button(gm, "Punktacja").click();
+    await gm.getByLabel("Jednakowa punktacja").setChecked(on);
+    await gm.screenshot({ path: `${OUTPUT}/scoring-${on}.png` });
+    await button(gm, "Gotowe").click();
+  };
+  await uniform(false); // The first game uses the scoring of the questions.
+  await play("Testowy");
   await gm.getByText("zostaną pominięte (1 z 7)").waitFor();
-  await gm.screenshot({ path: "e2e/output/incomplete.png" });
-  await button(gm, "Graj mimo to").click(); // The set has an unfinished question.
+  assert.ok(await gm.getByLabel("Losowa").isChecked());
+  assert.equal(await gm.getByLabel("Razem pytań").inputValue(), "6", "all finished questions by default");
+  await gm.getByLabel("Jak w zestawie").check();
+  await button(gm, "Otwórz sesję").click();
   const code = await gm.locator(".room-code").textContent();
   await gm.waitForFunction(() => !document.querySelector("header .error"));
 
@@ -286,14 +310,39 @@ try {
   await button(players[0], "Wróć na stronę główną").click();
   assert.equal(await players[0].locator("[name=code]").inputValue(), "", "a finished game must not be offered again");
   await button(gm, "Wróć na stronę główną").click();
-  await button(gm, "Graj").waitFor();
+  const listed = gm.getByRole("listitem", { name: /^Sesja: / });
+  await listed.getByText("Zakończona").waitFor();
+  assert.equal(await button(listed, "Wznów").count(), 0, "a finished session cannot be continued");
+  await button(listed, "Usuń").click();
+  await button(gm.getByRole("dialog"), "Usuń").click();
+  await listed.waitFor({ state: "detached" });
   await gm.waitForTimeout(1500);
   assert.ok(await players[1].getByText("Koniec gry").isVisible(), "final scores stay after the session is closed");
   assert.equal(await players[1].locator(".banner").count(), 0);
   step("everyone can go back to the start page");
 
-  await button(gm, "Graj").click();
-  await button(gm, "Graj mimo to").click(); // The set has an unfinished question.
+  await uniform(true);
+  await play("Testowy");
+  await gm.getByRole("checkbox", { name: "Dodatkowy" }).check();
+  const all = gm.getByLabel("Razem pytań"), share = (name) => gm.getByLabel(`Liczba pytań: ${name}`);
+  assert.equal(await all.inputValue(), "9");
+  await all.fill("30");
+  assert.equal(await all.inputValue(), "9", "not more than there are");
+  await all.fill("4");
+  assert.deepEqual([await share("Testowy").inputValue(), await share("Dodatkowy").inputValue()], ["2", "2"], "split equally");
+  await share("Dodatkowy").fill("1");
+  assert.equal(await all.inputValue(), "3", "other proportions are possible");
+  await gm.getByLabel("Jak w zestawie").check();
+  await gm.screenshot({ path: `${OUTPUT}/setup.png` });
+  await button(gm, "Zmień punktację").click();
+  assert.deepEqual(await Promise.all([1, 2, 3].map((n) => gm.getByLabel(`Punkty, pytanie ${n}`).inputValue())), ["10", "10", "10, 5, 3, 2, 1, 0"]);
+  await gm.getByLabel("Punkty, pytanie 1").fill("7");
+  await gm.getByLabel("Punkty, pytanie 3").fill("6, 3");
+  await gm.getByLabel("Kara za błąd we wszystkich").fill("1");
+  await button(gm, "Ustaw").click();
+  await gm.screenshot({ path: `${OUTPUT}/setup-scoring.png` });
+  await button(gm, "Otwórz sesję").click();
+  assert.equal(SET.questions[0].points, 3);
   const nextCode = await gm.locator(".room-code").textContent();
   assert.notEqual(nextCode, code);
   await gm.waitForFunction(() => !document.querySelector("header .error"));
@@ -322,11 +371,43 @@ try {
   await players[1].locator(".buzzer:enabled").click();
   await gm.locator(".floor", { hasText: "Gracz 2" }).waitFor();
   step("optional countdown after a wrong answer");
+  await button(gm, "Poprawna").click();
+  assert.deepEqual([await scoreOf("Gracz 1"), await scoreOf("Gracz 2")], [-1, 7], "the scoring of this session is used");
+  step("questions of two sets with changed scoring; players can leave and return");
+
+  await button(gm, "Następne pytanie").click();
+  await players[0].locator(".buzzer:enabled").click();
+  await button(gm, "Błędna").click();
+  assert.equal(await scoreOf("Gracz 1"), -2);
   await button(gm, "Zakończ sesję").click();
   await gm.screenshot({ path: `${OUTPUT}/gm-end.png` });
   await button(gm, "Zakończ").click();
-  await Promise.all(players.slice(0, 2).map((p) => p.getByText("Mistrz Gry zakończył sesję").waitFor()));
-  step("a second session works, players can leave and return, and closing it informs them");
+  await Promise.all(players.slice(0, 2).map((p) => p.getByText("Mistrz Gry przerwał i zapisał grę").waitFor()));
+  await players[0].screenshot({ path: `${OUTPUT}/player-saved.png` });
+  await listed.getByText("Rozegrane pytania: 1 z 3").waitFor();
+  await gm.screenshot({ path: `${OUTPUT}/gm-sessions.png` });
+  await button(listed, "Wznów").click();
+  assert.equal(await gm.locator(".room-code").textContent(), nextCode, "the same link works again");
+  await gm.waitForFunction(() => !document.querySelector("header .error"));
+  await gm.locator("aside li.away").nth(1).waitFor();
+  await gm.screenshot({ path: `${OUTPUT}/gm-resumed.png` });
+  await Promise.all(players.slice(0, 2).map((p) => button(p, "Wróć do gry").click()));
+  await gm.waitForFunction(() => [...document.querySelectorAll("aside small")].every((s) => s.textContent === "gotowy"));
+  assert.deepEqual([await scoreOf("Gracz 1"), await scoreOf("Gracz 2")], [-1, 7], "the interrupted question does not count");
+  await button(gm, "Wznów grę").click();
+  await players[0].getByText("Czym można tak podróżować?").waitFor();
+  await gm.getByText("Pytanie 2 z 3").waitFor();
+  await players[0].locator(".buzzer:enabled").click();
+  await button(gm, "Poprawna").click();
+  assert.equal(await scoreOf("Gracz 1"), 9);
+  await button(gm, "Następne pytanie").click();
+  await option(players[0], "Tak").click();
+  await option(players[1], "Nie").click();
+  await button(gm, "Pokaż odpowiedź").click();
+  await option(players[0], "Nie").getByText("−1").waitFor();
+  assert.deepEqual([await scoreOf("Gracz 1"), await scoreOf("Gracz 2")], [15, 6], "a wrong choice costs points only when a penalty is set");
+  await players[0].screenshot({ path: `${OUTPUT}/player-choice-penalty.png` });
+  step("the session was interrupted, saved and continued with the same players");
 
   assert.deepEqual(errors, []);
   console.log("PASSED");

@@ -1,6 +1,6 @@
-.join { min-height: 100vh; display: grid; place-content: center; gap: 1.5rem; padding: 1rem; }
+.join { min-height: 100vh; display: grid; grid-template-columns: min(26rem, 100%); place-content: center; gap: 1.5rem; padding: 1rem; }
 .join h1 { text-align: center; font-size: 2.4rem; }
-.join form { display: grid; gap: 1rem; width: min(26rem, 100%); }
+.join form { display: grid; gap: 1rem; }
 .join label { display: grid; gap: .3rem; }
 .code { font-size: 1.5rem; letter-spacing: .25em; text-transform: uppercase; }
 .join fieldset { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: .4rem; }

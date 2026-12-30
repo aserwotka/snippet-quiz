@@ -2,10 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { randomCode } from "@snippet-quiz/shared";
 import { ApiError, MAX_QUESTION_NAME, MAX_SET_NAME, api, isReady, mediaUrl, missingParts, type Clip, type Crop, type Fragment, type MediaSource, type Question, type QuizSet } from "./api.ts";
 import { Autosave, type SaveStatus } from "./autosave.ts";
-import { ChoiceFields, DEFAULT_CHOICE, MAX_OPTION_LENGTH } from "./ChoiceFields.tsx";
+import { ChoiceFields, MAX_OPTION_LENGTH, newChoice } from "./ChoiceFields.tsx";
 import { ClipEditor, formatTime, type Choice as Fragments } from "./ClipEditor.tsx";
 import { CropBox } from "./CropBox.tsx";
 import { Confirm } from "./Dialog.tsx";
+import { NumberInput } from "./NumberInput.tsx";
+import { MAX_POINTS } from "./points.ts";
+import { readScoring } from "./scoring.ts";
 import { pathOf } from "./dropped.ts";
 import { shrinkPhoto } from "./questions.ts";
 
@@ -25,9 +28,9 @@ async function cutClip(setId: string, source: MediaSource, { question, answer }:
 }
 
 const newQuestion = (previous?: Question): Question => ({
-  id: randomCode(16), type: "photo", name: "", text: "", answer: "", points: previous?.points ?? 1, penalty: previous?.penalty ?? 0, photo: null, crop: INITIAL_CROP, clip: null,
+  id: randomCode(16), type: "photo", name: "", text: "", answer: "", points: readScoring().points, penalty: readScoring().penalty, photo: null, crop: INITIAL_CROP, clip: null,
   // The next question is usually of the same kind.
-  choice: previous?.choice ? { ...previous.choice, wrong: previous.choice.wrong.map(() => "") } : null,
+  choice: previous?.choice ? { ...previous.choice, wrong: previous.choice.wrong.map(() => ""), points: readScoring().orderPoints } : null,
 });
 
 export function Editor({ id, initial, onExit }: { id: string; initial: QuizSet; onExit: () => void }) {
@@ -152,7 +155,8 @@ function QuestionForm({ setId, question, job, onChange, onCut, onMediaChosen }: 
   const [source, setSource] = useState<MediaSource | null>(null);
   const input = useRef<HTMLInputElement>(null);
   // Switching the kind there and back must not lose the options.
-  const lastChoice = useRef(question.choice ?? DEFAULT_CHOICE);
+  const lastChoice = useRef(question.choice ?? newChoice(readScoring().orderPoints));
+  const [scoring] = useState(readScoring);
   if (question.choice) lastChoice.current = question.choice;
   const removeMedia = () => { setError(null); onChange({ type: "photo", photo: null, clip: null }); };
 
@@ -223,7 +227,7 @@ function QuestionForm({ setId, question, job, onChange, onCut, onMediaChosen }: 
           <>
           <button className="photo-empty" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Wczytywanie zdjęcia…" : "Wybierz zdjęcie albo upuść tutaj zdjęcie, film lub dźwięk"}</button>
           <button disabled={busy} onClick={() => openSource(api.chooseSource)}>Wybierz film lub dźwięk</button>
-          {question.choice && <p className="muted">Pytanie zamknięte może też mieć samą treść, bez zdjęcia i filmu.</p>}
+          {question.choice && <p className="muted">Głosowanie może też mieć samą treść, bez zdjęcia i filmu.</p>}
           </>
         )}
         {(error || job === "failed") && (
@@ -233,20 +237,20 @@ function QuestionForm({ setId, question, job, onChange, onCut, onMediaChosen }: 
       <section className="fields" aria-label="Pytanie">
         <fieldset className="kind">
           <legend>Rodzaj pytania</legend>
-          <label><input type="radio" name="kind" checked={!question.choice} onChange={() => onChange({ choice: null })} /> Na głos</label>
-          <label><input type="radio" name="kind" checked={!!question.choice} onChange={() => onChange({ choice: lastChoice.current, answer: question.answer.slice(0, MAX_OPTION_LENGTH) })} /> Zamknięte</label>
+          <label><input type="radio" name="kind" checked={!question.choice} onChange={() => onChange({ choice: null })} /> Kto pierwszy</label>
+          <label><input type="radio" name="kind" checked={!!question.choice} onChange={() => onChange({ choice: lastChoice.current, answer: question.answer.slice(0, MAX_OPTION_LENGTH) })} /> Głosowanie</label>
         </fieldset>
         <label className="field">Nazwa pytania (opcjonalna, tylko dla Ciebie)<input value={question.name} maxLength={MAX_QUESTION_NAME} onChange={(e) => onChange({ name: e.target.value })} /></label>
         <label className="field">Treść pytania<input value={question.text} maxLength={500} onChange={(e) => onChange({ text: e.target.value })} /></label>
-        {question.choice ? <ChoiceFields answer={question.answer} choice={question.choice} onChange={onChange} /> : (
-          <>
-            <label className="field">Odpowiedź<input value={question.answer} maxLength={500} onChange={(e) => onChange({ answer: e.target.value })} /></label>
-            <div className="points">
-              <PointsField label="Punkty" value={question.points} onChange={(points) => onChange({ points })} />
-              <PointsField label="Kara za błąd" value={question.penalty} onChange={(penalty) => onChange({ penalty })} />
-            </div>
-          </>
+        {question.choice ? <ChoiceFields answer={question.answer} choice={question.choice} showPoints={!scoring.uniform} onChange={onChange} /> : (
+          <label className="field">Odpowiedź<input value={question.answer} maxLength={500} onChange={(e) => onChange({ answer: e.target.value })} /></label>
         )}
+        {scoring.uniform ? (
+          <p className="muted">Punktacja jest jednakowa we wszystkich zestawach. To pytanie: {question.choice ? scoring.orderPoints.join(", ") : scoring.points} pkt, kara za błąd: {scoring.penalty}. Zmienisz ją na stronie głównej, przycisk „Punktacja”.</p>
+        ) : <div className="points">
+          {!question.choice && <PointsField label="Punkty" value={question.points} onChange={(points) => onChange({ points })} />}
+          <PointsField label="Kara za błąd (0 = brak)" value={question.penalty} onChange={(penalty) => onChange({ penalty })} />
+        </div>}
         {missing.length > 0 && <p className="muted">Do dokończenia: {missing.join(", ")}. Niedokończone pytania nie pojawią się w grze.</p>}
         {src && <><h3>Gracze zobaczą</h3><Preview src={src} crop={question.crop} text={question.text} /></>}
       </section>
@@ -269,18 +273,7 @@ function ClipPreview({ title, kind, setId, fragment }: { title: string; kind: Qu
 }
 
 function PointsField({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
-  // Kept as text while typing, so the field can be empty for a moment.
-  const [text, setText] = useState(String(value));
-  return (
-    <label className="field">{label}
-      <input type="number" min={0} max={1000} value={text} onBlur={() => setText(String(value))}
-        onChange={(e) => {
-          setText(e.target.value);
-          const number = Number(e.target.value);
-          if (e.target.value !== "" && Number.isInteger(number) && number >= 0 && number <= 1000) onChange(number);
-        }} />
-    </label>
-  );
+  return <label className="field">{label}<NumberInput value={value} max={MAX_POINTS} onChange={onChange} /></label>;
 }
 
 function Preview({ src, crop, text }: { src: string; crop: Crop; text: string }) {

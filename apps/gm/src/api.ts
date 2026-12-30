@@ -1,3 +1,5 @@
+import type { Progress, Settings } from "@snippet-quiz/shared";
+
 /** Access to question sets on the disk. The requests are answered by the Windows application (apps/library). */
 export interface Crop { x: number; y: number; width: number; height: number }
 
@@ -43,6 +45,17 @@ export interface Question {
 
 export interface QuizSet { name: string; questions: Question[] }
 export interface QuizSetSummary { id: string; name: string; questionCount: number; readyCount: number; readable: boolean }
+
+/** Scoring of one question in a session. `orderPoints` belongs to multiple choice. */
+export interface SessionQuestion { set: string; id: string; points: number; penalty: number; orderPoints: number[] | null }
+
+/** A session as kept on the disk. The first `completed` questions have been played. */
+export interface SavedSession extends Progress { name: string; code: string; secret: string; settings: Settings; questions: SessionQuestion[] }
+
+export interface SessionSummary {
+  id: string; name: string; savedAt: string; completed: number; total: number; readable: boolean;
+  players: { nick: string; avatar: string; score: number }[];
+}
 
 export const MAX_SET_NAME = 80;
 export const MAX_QUESTION_NAME = 100;
@@ -93,4 +106,8 @@ export const api = {
   /** False when the user cancelled choosing a file. */
   export: async (id: string) => (await json<{ done: boolean }>("POST", `${set(id)}/export`)).done,
   import: async () => (await json<{ set: QuizSetSummary | null }>("POST", "import")).set,
+  listSessions: () => json<SessionSummary[]>("GET", "sessions"),
+  openSession: (id: string) => json<SavedSession>("GET", `sessions/${id}`),
+  saveSession: (id: string, content: SavedSession) => request("PUT", `sessions/${id}`, JSON.stringify(content)),
+  removeSession: (id: string) => request("DELETE", `sessions/${id}`),
 };

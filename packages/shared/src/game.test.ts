@@ -171,7 +171,7 @@ it("generates codes without ambiguous characters", () => expect(randomCode(2000)
 describe("a multiple choice question", () => {
   let cid: Player;
   const start = (limitSeconds = 20, points = [4, 2, 1]) => {
-    const choice: Question = { ...question(1), questionMedia: null, answerMedia: null, choice: { options: ["A", "B", "C"], correct: 1, limitSeconds, points } };
+    const choice: Question = { ...question(1), penalty: 0, questionMedia: null, answerMedia: null, choice: { options: ["A", "B", "C"], correct: 1, limitSeconds, points } };
     game = new Game([choice, question(2)], { countdownSeconds: 3, lockoutSeconds: 5, countdownAfterWrong: false }, () => time);
     [ann, bob, cid] = ["Ann", "Bob", "Cid"].map((nick) => game.join({ nick }) as Player) as [Player, Player, Player];
     game.start();
@@ -244,5 +244,60 @@ describe("a multiple choice question", () => {
     game.choose(ann.id, 0, 0, 0);
     game.choose(bob.id, 0, 0, 0);
     expect(game.phase).toBe("closed");
+  });
+});
+
+describe("a penalty in a multiple choice question", () => {
+  it("is subtracted after the reveal, only from players who chose wrong", () => {
+    const choice: Question = { ...question(1), penalty: 2, choice: { options: ["A", "B"], correct: 0, limitSeconds: 0, points: [3] } };
+    game = new Game([choice], { countdownSeconds: 3, lockoutSeconds: 5, countdownAfterWrong: false }, () => time);
+    [ann, bob] = ["Ann", "Bob"].map((nick) => game.join({ nick }) as Player) as [Player, Player];
+    const cid = game.join({ nick: "Cid" }) as Player;
+    game.start();
+    toQuestion();
+    game.choose(ann.id, 0, 0, 0);
+    game.choose(bob.id, 0, 1, 0);
+    expect(bob.score).toBe(0);
+    game.reveal();
+    expect([ann.score, bob.score, cid.score]).toEqual([3, -2, 0]);
+    expect(game.viewFor(ann.id).choice!.gains).toEqual([{ id: ann.id, points: 3 }, { id: bob.id, points: -2 }]);
+  });
+});
+
+describe("a saved session", () => {
+  const settings = { countdownSeconds: 3, lockoutSeconds: 5, countdownAfterWrong: false };
+
+  it("asks an interrupted question again, without its penalties", () => {
+    game.start();
+    toQuestion();
+    game.buzz(ann.id, 0);
+    game.judge(true);
+    expect(game.progress).toMatchObject({ completed: 1, players: [{ nick: "Ann", score: 3 }, { nick: "Bob", score: 0 }] });
+    game.next();
+    toQuestion();
+    game.buzz(ann.id, 1);
+    game.judge(false);
+    game.adjustScore(bob.id, 1);
+    expect(ann.score).toBe(2);
+    const { progress } = game;
+    expect(progress).toMatchObject({ completed: 1, players: [{ nick: "Ann", score: 3 }, { nick: "Bob", score: 1 }] });
+
+    const again = new Game([question(2)], settings, () => time, progress);
+    expect(again.viewFor("")).toMatchObject({ phase: "lobby", number: 2, total: 2 });
+    expect(again.players.every((p) => !p.connected)).toBe(true);
+    expect(again.join({ key: ann.key })).toMatchObject({ id: ann.id, nick: "Ann", score: 3, connected: true });
+    expect(again.join({ nick: "bob" })).toBe("nick_taken");
+    expect(again.wantedMedia()).toEqual(["q2", "a2"]);
+    again.start();
+    time += 3000;
+    again.tick();
+    expect(again.buzz(ann.id, 0)).toBe(false);
+    expect(again.buzz(ann.id, 1)).toBe(true);
+    again.judge(false);
+    again.reveal();
+    expect(again.progress).toMatchObject({ completed: 2, players: [{ score: 2 }, { score: 1 }] });
+    again.next();
+    expect(again.phase).toBe("summary");
+    expect(again.progress.completed).toBe(2);
   });
 });

@@ -30,6 +30,9 @@ apps/desktop (C#, WebView2)
 | `apps/gm/src/questions.ts` | Reducing photos, cutting fragments, turning a set into a game |
 | `apps/gm/src/Home.tsx`, `Editor.tsx`, `CropBox.tsx` | List of sets, editor, selecting a fragment |
 | `apps/gm/src/api.ts`, `autosave.ts` | Requests to the library; saving after every change |
+| `apps/gm/src/SessionSetup.tsx`, `sessions.ts` | Choosing questions and scoring for a session; drawing, splitting between sets, loading a saved session |
+| `apps/gm/src/scoring.ts`, `ScoringDialog.tsx` | One scoring for all sets, kept in `localStorage` of the application; `scored` applies it to the questions of a new session |
+| `apps/library/SessionStore.cs` | Saved sessions |
 | `apps/library` | C#: question sets on the disk, SQLite, ZIP, and the `/api` used by the interface |
 | `apps/library/MediaSources.cs` | FFmpeg: checking, converting and cutting films and recordings |
 | `apps/player/src/session.ts` | `Session`: joining, reconnecting, decrypting media |
@@ -50,6 +53,15 @@ apps/desktop (C#, WebView2)
 - The folder name identifies a set and does not change when the set is renamed.
 - `LibraryApi` checks everything it receives, and an imported database is read, validated and written anew.
 - For a new question type, extend `Question` in `Model.cs`, `QuizFile.cs` (raise the format version and keep reading the previous one: the user has real sets now) and `api.ts`.
+
+### Sessions
+
+`%USERPROFILE%\Snippet-Quiz\.sessions\<id>.sqlite`: tables `info`, `player` and `question`. A session refers to questions by the folder of the set and the question id, with its own scoring, and never changes the sets. The first `completed` questions have been played.
+
+- `Host.save()` runs after every change and writes only when something worth keeping is different. `Game.progress` leaves out the penalties of an unfinished question (`Player.provisional`), because it will be asked again.
+- `loadSession` finds the remaining questions in the current sets, so later corrections of texts and photos are used. `Game` gets only these, together with the number already played.
+- The room code and the secret for the signalling service are saved too, so the players' links and remembered keys work after continuing. If someone else has taken the code meanwhile, the GM gets a new one and players type their keys.
+- `ended` with `saved: true` tells players to keep their key.
 
 ### Films and recordings
 

@@ -134,6 +134,8 @@ public sealed class MediaTests : IDisposable
 
     [Theory]
     [InlineData(2, "", "")]
+    [InlineData(4, ", question_file TEXT, question_start REAL, question_end REAL, answer_file TEXT, answer_start REAL, answer_end REAL, source TEXT, time_limit INTEGER, order_points TEXT, wrong TEXT",
+        ",'q.mp4',1,2,'a.mp4',3,4,'C:\\f.mkv',NULL,NULL,NULL")]
     [InlineData(3, ", question_file TEXT, question_start REAL, question_end REAL, answer_file TEXT, answer_start REAL, answer_end REAL, source TEXT", ",'q.mp4',1,2,'a.mp4',3,4,'C:\\f.mkv'")]
     public void ReadsAndUpgradesOlderSets(int version, string columns, string values)
     {

@@ -2,7 +2,10 @@ import {
   CLOSE_CODE_TAKEN, Game, Peer, ROOM_CODE_LENGTH, openSignal, parseToGm, randomCode,
   type SignalData, type SignalSocket, type ToGm, type ToPlayer,
 } from "@snippet-quiz/shared";
+import { api, type SavedSession, type SessionQuestion } from "./api.ts";
+import { Autosave, type SaveStatus } from "./autosave.ts";
 import type { Prepared } from "./questions.ts";
+import { toEntry, type SessionPlan } from "./sessions.ts";
 
 export const SIGNALING_URL: string = import.meta.env.VITE_SIGNALING_URL ?? "http://localhost:8787";
 const RETRY_MS = 2000;
@@ -14,21 +17,49 @@ interface Link { peer: Peer; playerId: string | null; sent: Set<string>; have: S
 /** Runs a session: the only place that connects the game rules with the network. */
 export class Host {
   readonly game: Game;
-  code = randomCode(ROOM_CODE_LENGTH);
+  code: string;
   online = false;
   /** People whose browser could not connect since the session was opened. */
   failedConnections = 0;
   version = 0;
-  private secret = randomCode(32);
+  /** The session is on the disk, or soon will be: that starts with the first player. */
+  saved: boolean;
+  saveStatus: SaveStatus = "saved";
+  private lastSaved = "";
+  private readonly autosave: Autosave<SavedSession>;
+  private readonly name: string;
+  /** All questions of the session, also the played ones. */
+  private readonly entries: SessionQuestion[];
+  private secret: string;
   private signal: SignalSocket | null = null;
   private links = new Map<string, Link>();
   private listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(readonly prepared: Prepared) {
-    this.game = new Game(prepared.questions, { countdownSeconds: 3, lockoutSeconds: 5, countdownAfterWrong: false });
+  constructor({ id, name, items, previous }: SessionPlan, readonly prepared: Prepared) {
+    this.game = new Game(prepared.questions, previous?.settings ?? { countdownSeconds: 3, lockoutSeconds: 5, countdownAfterWrong: false }, undefined, previous);
+    this.name = name;
+    this.entries = [...(previous?.questions.slice(0, previous.completed) ?? []), ...items.map(toEntry)];
+    // The same code and secret as before, so that the players' links still work.
+    this.code = previous?.code ?? randomCode(ROOM_CODE_LENGTH);
+    this.secret = previous?.secret ?? randomCode(32);
+    this.saved = previous !== null;
+    this.autosave = new Autosave((session) => api.saveSession(id, session), (status) => { this.saveStatus = status; this.notify(); });
   }
+
+  /** Saves the session if anything worth keeping has changed. */
+  private save() {
+    this.saved ||= this.game.players.length > 0;
+    if (!this.saved) return;
+    const session: SavedSession = { name: this.name, code: this.code, secret: this.secret, settings: { ...this.game.settings }, ...this.game.progress, questions: this.entries };
+    const text = JSON.stringify(session);
+    if (text === this.lastSaved) return;
+    this.lastSaved = text;
+    this.autosave.schedule(session);
+  }
+
+  retrySaving() { void this.autosave.flush(); }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   getVersion = () => this.version;
@@ -46,24 +77,26 @@ export class Host {
       },
       onClose: (closeCode) => {
         this.online = false;
-        if (closeCode === CLOSE_CODE_TAKEN) this.code = randomCode(ROOM_CODE_LENGTH);
+        if (closeCode === CLOSE_CODE_TAKEN) { this.code = randomCode(ROOM_CODE_LENGTH); this.save(); }
         this.notify();
         this.retry = setTimeout(() => this.open(), closeCode === CLOSE_CODE_TAKEN ? 0 : RETRY_MS);
       },
     });
   }
 
-  /** Ends the session for everyone and releases its resources. */
-  close() {
+  /** Ends the session for everyone, releases its resources and waits until it is saved. */
+  async close() {
     clearTimeout(this.retry);
     clearTimeout(this.timer);
     this.signal?.close();
     const links = [...this.links.values()];
     this.links.clear();
-    for (const link of links) link.peer.send({ t: "ended" } satisfies ToPlayer);
+    for (const link of links) link.peer.send({ t: "ended", saved: this.saved && this.game.progress.completed < this.game.total } satisfies ToPlayer);
     // The delay lets the message out before the connections close.
     setTimeout(() => links.forEach((link) => link.peer.close()), 1000);
     for (const url of this.prepared.urls.values()) if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+    // The Game Master was warned about a failure before leaving, so the window need not ask about it later.
+    if (!(await this.autosave.flush())) document.documentElement.dataset.unsaved = "";
   }
 
   /** Applies a Game Master's decision and shows everyone the result. */
@@ -76,7 +109,7 @@ export class Host {
 
   /** How many of the items for the given question a player already has. */
   isReady(playerId: string, questionIndex: number): boolean {
-    const question = this.game.questions[questionIndex];
+    const question = this.game.questionAt(questionIndex);
     if (!question) return true;
     const link = [...this.links.values()].find((l) => l.playerId === playerId);
     return !!link && [question.questionMedia, question.answerMedia].every((media) => !media || link.have.has(media.id));
@@ -149,6 +182,7 @@ export class Host {
     this.game.tick();
     const changesAt = this.game.nextChangeAt;
     if (changesAt !== null) this.timer = setTimeout(() => this.publish(), Math.max(0, changesAt - Date.now()));
+    this.save();
     const wanted = this.game.wantedMedia();
     for (const link of this.links.values()) {
       if (!link.playerId) continue;

@@ -3,7 +3,7 @@ import {
   type JoinError, type MediaRef, type PlayerView, type SignalSocket, type ToGm, type ToPlayer,
 } from "@snippet-quiz/shared";
 
-export type Problem = "no_gm" | "blocked" | "unreachable" | "offline" | "room_full" | "replaced" | "ended" | JoinError;
+export type Problem = "no_gm" | "blocked" | "unreachable" | "offline" | "room_full" | "replaced" | "ended" | "saved" | JoinError;
 
 export interface SessionState {
   status: "idle" | "connecting" | "joined" | "reconnecting";
@@ -108,6 +108,8 @@ export class Session {
     if (message.t === "welcome") {
       this.identity = { key: message.key };
       saveKey(this.code, message.key);
+      // The address leads back to this game, also when the code was typed by hand.
+      history.replaceState(null, "", `#${this.code}`);
       this.set({ status: "joined", problem: null, key: message.key });
     }
     if (message.t === "rejected") this.stop(message.reason);
@@ -115,6 +117,7 @@ export class Session {
     if (message.t === "ended") {
       // The final scores stay on the screen until the player leaves.
       if (this.state.view?.phase === "summary") return this.drop();
+      if (message.saved) return this.reset("saved");
       forgetKey(this.code);
       this.reset("ended");
     }

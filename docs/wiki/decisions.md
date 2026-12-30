@@ -20,6 +20,10 @@ Status as of 2026-12-30.
 | Fragments are cut when chosen, not during the game | Players get small files in one format, and the original may be moved |
 | H.264 and AAC in MP4, at most 720p, 30 fps, 2 Mb/s | Works in all browsers; the GM's upload is shared by 8 players |
 | The time of a choice is measured by the player's page | Fair to slow connections. The page could lie, but the difference is limited to 2 s, and friends play |
+| The uniform scoring is applied to sessions, not written into the sets | Turning it off brings the previous scoring back, and the user's sets are never changed in bulk |
+| An interrupted question is asked again | Agreed with the user. Nobody has received points for it, and its penalties are taken back |
+| Saving starts with the first player | Trying out a set alone does not fill the list of sessions |
+| Hidden penalties of set format 4 are read as 0 | They were stored in multiple choice questions but neither shown nor used, and the user wants penalties off by default |
 | FFmpeg as a separate program | Reads practically every format; looked up in the folder `ffmpeg` next to the application, then in PATH |
 | Unfinished questions are skipped after a warning | A half-prepared set can still be played |
 | MIT licence | Chosen by the user |

@@ -7,7 +7,7 @@ namespace SnippetQuiz.Library;
 /// so it can be copied or backed up as it is. The library never erases the user's files: a removed set goes
 /// to the recycle bin, and replaced media stay in the media folder (they are left out of an export).
 /// </summary>
-/// <param name="recycle">Moves a folder to the recycle bin.</param>
+/// <param name="recycle">Moves a folder or a file to the recycle bin.</param>
 public sealed class QuizLibrary(string root, Action<string> recycle)
 {
     private const string MediaFolder = "media";
@@ -17,6 +17,9 @@ public sealed class QuizLibrary(string root, Action<string> recycle)
         ["CON", "PRN", "AUX", "NUL", .. Enumerable.Range(1, 9).SelectMany(i => new[] { $"COM{i}", $"LPT{i}" })];
 
     private readonly Lock _lock = new();
+
+    /// <summary>Kept next to the sets. Names of sets never begin with a dot, so the folder cannot be mistaken for one.</summary>
+    public SessionStore Sessions { get; } = new(Path.Combine(root, ".sessions"), recycle);
 
     public IReadOnlyList<QuizSetSummary> List()
     {

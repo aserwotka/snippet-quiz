@@ -65,3 +65,4 @@ input[type=range] { padding: 0; accent-color: var(--accent); }
 .pick { display: inline-flex; align-items: center; gap: .3rem; background: var(--bg); border-radius: 99px; padding: .1rem .6rem .1rem .4rem; font-size: .85rem; }
 .pick .avatar { font-size: 1.1rem; }
 .pick strong { color: var(--good); }
+.pick .loss { color: var(--bad); }
