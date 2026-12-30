@@ -79,7 +79,7 @@ export class Host {
     const question = this.game.questions[questionIndex];
     if (!question) return true;
     const link = [...this.links.values()].find((l) => l.playerId === playerId);
-    return !!link && link.have.has(question.questionMedia.id) && link.have.has(question.answerMedia.id);
+    return !!link && [question.questionMedia, question.answerMedia].every((media) => !media || link.have.has(media.id));
   }
 
   private connect(from: string) {
@@ -113,6 +113,10 @@ export class Host {
     if (message.t === "join" && !link.playerId) return this.join(from, link, message);
     if (!link.playerId) return;
     if (message.t === "have" && link.sent.has(message.id)) { link.have.add(message.id); this.notify(); }
+    if (message.t === "choose") {
+      if (this.game.choose(link.playerId, message.question, message.option, message.ms)) this.publish();
+      else this.sendView(link);
+    }
     if (message.t === "buzz") {
       if (this.game.buzz(link.playerId, message.question)) this.publish();
       // Too late: a fresh view unlocks the button if the question is still open.
@@ -143,9 +147,8 @@ export class Host {
   private publish() {
     clearTimeout(this.timer);
     this.game.tick();
-    if (this.game.countingDown) {
-      this.timer = setTimeout(() => this.publish(), Math.max(0, this.game.countdownEndsAt - Date.now()));
-    }
+    const changesAt = this.game.nextChangeAt;
+    if (changesAt !== null) this.timer = setTimeout(() => this.publish(), Math.max(0, changesAt - Date.now()));
     const wanted = this.game.wantedMedia();
     for (const link of this.links.values()) {
       if (!link.playerId) continue;

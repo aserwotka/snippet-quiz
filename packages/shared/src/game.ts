@@ -1,15 +1,34 @@
 import { PLAYER_KEY_LENGTH, normalizeCode, randomCode } from "./ids.ts";
-import { AVATARS, MAX_NICK_LENGTH, MAX_PLAYERS, type JoinError, type MediaRef, type Phase, type PlayerView } from "./protocol.ts";
+import { AVATARS, MAX_NICK_LENGTH, MAX_PLAYERS, type ChoiceView, type JoinError, type MediaRef, type Phase, type PlayerView } from "./protocol.ts";
 
-export interface VoiceQuestion {
+export interface Choice {
+  options: string[];
+  /** Index of the only correct option. */
+  correct: number;
+  /** 0 turns the limit off. */
+  limitSeconds: number;
+  /** For the first, second... correct answer; further players get the last value. */
+  points: number[];
+}
+
+/** Answered aloud after a buzz, or by choosing one of the options when `choice` is present. */
+export interface Question {
   text: string;
   answer: string;
+  /** Points and penalty apply to questions answered aloud. */
   points: number;
   /** Subtracted after a wrong answer; 0 or more. */
   penalty: number;
-  questionMedia: MediaRef;
-  answerMedia: MediaRef;
+  /** Both are null in a question with text only. */
+  questionMedia: MediaRef | null;
+  answerMedia: MediaRef | null;
+  choice: Choice | null;
 }
+
+// Lets answers sent at the last moment arrive.
+const GRACE_MS = 500;
+// The largest believable delay between showing a question on the two sides.
+const MAX_DELAY_MS = 2000;
 
 export interface Settings {
   countdownSeconds: number;
@@ -20,6 +39,8 @@ export interface Settings {
 
 export interface Player {
   id: string; key: string; nick: string; avatar: string; score: number; connected: boolean; lockedUntil: number;
+  /** The player's own time counts only if they were present when the question appeared. */
+  ownTime: boolean;
 }
 
 /**
@@ -33,13 +54,17 @@ export class Game {
   countdownEndsAt = 0;
   replays = 0;
   paused = false;
+  /** When the current question appeared. */
+  private openedAt = 0;
+  private picks = new Map<string, { option: number; ms: number }>();
+  private gains = new Map<string, number>();
   readonly players: Player[] = [];
 
-  constructor(readonly questions: VoiceQuestion[], readonly settings: Settings, private now: () => number = Date.now) {
+  constructor(readonly questions: Question[], readonly settings: Settings, private now: () => number = Date.now) {
     if (questions.length === 0) throw new Error("A game needs at least one question");
   }
 
-  get question(): VoiceQuestion { return this.questions[this.index]!; }
+  get question(): Question { return this.questions[this.index]!; }
   player(id: string) { return this.players.find((p) => p.id === id); }
 
   join(request: { key?: string; nick?: string; avatar?: string }): Player | JoinError {
@@ -48,6 +73,7 @@ export class Game {
       const known = this.players.find((p) => p.key === key);
       if (!known) return "unknown_key";
       known.connected = true;
+      known.ownTime = false;
       return known;
     }
     const nick = (request.nick ?? "").replace(/[\p{C}\s]+/gu, " ").trim();
@@ -56,7 +82,7 @@ export class Game {
     if (this.players.length >= MAX_PLAYERS) return "full";
     const avatar = (AVATARS as readonly string[]).includes(request.avatar ?? "") ? request.avatar! : AVATARS[0];
     const player: Player = {
-      id: randomCode(8), key: randomCode(PLAYER_KEY_LENGTH), nick, avatar, score: 0, connected: true, lockedUntil: 0,
+      id: randomCode(8), key: randomCode(PLAYER_KEY_LENGTH), nick, avatar, score: 0, connected: true, lockedUntil: 0, ownTime: false,
     };
     this.players.push(player);
     return player;
@@ -72,6 +98,7 @@ export class Game {
     const at = this.players.findIndex((p) => p.id === id);
     if (at < 0) return;
     this.players.splice(at, 1);
+    this.picks.delete(id);
     if (this.answering === id) { this.answering = null; this.phase = "question"; }
   }
 
@@ -86,7 +113,9 @@ export class Game {
 
   private beginCountdown() {
     this.answering = null;
-    for (const p of this.players) p.lockedUntil = 0;
+    this.picks.clear();
+    this.gains.clear();
+    for (const p of this.players) { p.lockedUntil = 0; p.ownTime = p.connected; }
     this.phase = "countdown";
     this.replays = 0;
     this.paused = false;
@@ -98,15 +127,38 @@ export class Game {
 
   /** Returns true when the time alone changed the state. */
   tick(): boolean {
-    if (!this.countingDown || this.now() < this.countdownEndsAt) return false;
-    this.phase = "question";
+    const at = this.nextChangeAt;
+    if (at === null || this.now() < at) return false;
+    if (this.phase === "countdown") this.openedAt = this.now();
+    this.phase = this.countingDown ? "question" : "closed";
     return true;
   }
+
+  /** When `tick` will have something to do. */
+  get nextChangeAt(): number | null {
+    if (this.countingDown) return this.countdownEndsAt;
+    const limit = this.question.choice?.limitSeconds;
+    return this.phase === "question" && limit ? this.openedAt + limit * 1000 + GRACE_MS : null;
+  }
+
+  /** The first choice is final. Choosing ends when everyone present has chosen or the time is up. */
+  choose(id: string, index: number, option: number, ms: number): boolean {
+    const { choice } = this.question, player = this.player(id);
+    if (!choice || !player || this.phase !== "question" || index !== this.index || this.picks.has(id)) return false;
+    if (!Number.isInteger(option) || option < 0 || option >= choice.options.length) return false;
+    const elapsed = this.now() - this.openedAt;
+    this.picks.set(id, { option, ms: player.ownTime ? Math.min(elapsed, Math.max(0, elapsed - MAX_DELAY_MS, ms)) : elapsed });
+    if (this.players.every((p) => !p.connected || this.picks.has(p.id))) this.phase = "closed";
+    return true;
+  }
+
+  /** Number of players who have chosen an option. */
+  get chosen() { return this.picks.size; }
 
   /** The first buzz to arrive wins. `index` guards against a late buzz meant for the previous question. */
   buzz(id: string, index: number): boolean {
     const player = this.player(id);
-    if (!player || this.phase !== "question" || index !== this.index || this.now() < player.lockedUntil) return false;
+    if (!player || this.question.choice || this.phase !== "question" || index !== this.index || this.now() < player.lockedUntil) return false;
     this.answering = id;
     this.phase = "answering";
     return true;
@@ -134,7 +186,7 @@ export class Game {
   }
 
   reveal() {
-    if (this.phase !== "question" && this.phase !== "answering" && this.phase !== "resuming") return;
+    if (this.phase !== "question" && this.phase !== "answering" && this.phase !== "resuming" && this.phase !== "closed") return;
     this.answering = null;
     this.showAnswer();
   }
@@ -142,11 +194,19 @@ export class Game {
   private showAnswer() {
     this.phase = "reveal";
     this.paused = false;
+    const { choice } = this.question;
+    if (!choice) return;
+    const correct = [...this.picks].filter(([, pick]) => pick.option === choice.correct).sort(([, a], [, b]) => a.ms - b.ms);
+    correct.forEach(([id], place) => {
+      const points = choice.points[Math.min(place, choice.points.length - 1)] ?? 0;
+      this.gains.set(id, points);
+      this.adjustScore(id, points);
+    });
   }
 
   /** The film or sound now on the players' screens, if any. */
   get playing(): MediaRef | null {
-    const media = this.phase === "question" ? this.question.questionMedia : this.phase === "reveal" ? this.question.answerMedia : null;
+    const media = this.phase === "question" || this.phase === "closed" ? this.question.questionMedia : this.phase === "reveal" ? this.question.answerMedia : null;
     return media && media.kind !== "photo" ? media : null;
   }
 
@@ -167,7 +227,7 @@ export class Game {
   /** The only way game data reaches players: hidden information is never included. */
   viewFor(id: string): PlayerView {
     const now = this.now();
-    const showQuestion = this.phase === "question" || this.phase === "answering" || this.phase === "resuming" || this.phase === "reveal";
+    const showQuestion = this.phase === "question" || this.phase === "answering" || this.phase === "resuming" || this.phase === "closed" || this.phase === "reveal";
     const { text, questionMedia, answer, answerMedia } = this.question;
     return {
       phase: this.phase,
@@ -178,6 +238,8 @@ export class Game {
       answering: this.answering,
       countdownMs: this.countingDown ? Math.max(0, this.countdownEndsAt - now) : 0,
       lockedMs: Math.max(0, (this.player(id)?.lockedUntil ?? 0) - now),
+      mode: this.question.choice ? "choice" : "voice",
+      choice: showQuestion ? this.choiceView() : null,
       question: showQuestion ? { text, media: questionMedia } : null,
       answer: this.phase === "reveal" ? { text: answer, media: answerMedia } : null,
       replays: this.replays,
@@ -185,9 +247,22 @@ export class Game {
     };
   }
 
+  private choiceView(): ChoiceView | null {
+    const { choice } = this.question;
+    if (!choice) return null;
+    const revealed = this.phase === "reveal";
+    return {
+      options: choice.options,
+      picks: [...this.picks].map(([id, { option }]) => ({ id, option })),
+      limitMs: !choice.limitSeconds ? null : this.phase === "question" ? Math.max(0, this.openedAt + choice.limitSeconds * 1000 - this.now()) : 0,
+      correct: revealed ? choice.correct : null,
+      gains: revealed ? [...this.gains].map(([id, points]) => ({ id, points })) : [],
+    };
+  }
+
   /** Media every player should have by now, most urgent first: this question and the next one. */
   wantedMedia(): string[] {
     if (this.phase === "summary") return [];
-    return this.questions.slice(this.index, this.index + 2).flatMap((q) => [q.questionMedia.id, q.answerMedia.id]);
+    return this.questions.slice(this.index, this.index + 2).flatMap((q) => [q.questionMedia, q.answerMedia]).flatMap((m) => (m ? [m.id] : []));
   }
 }

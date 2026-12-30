@@ -9,7 +9,8 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 - First real game on 2026-12-29/30: the GM and 2 players over the internet, photo questions. Everything worked, except the editor slowing down while a selection was dragged; the cause (constant saving) is fixed.
 - Video and audio questions are deployed and the user is happy with them. Their remarks of 2026-12-30 are built and deployed: dropping films onto a question, recovering from player errors in the fragment editor, cutting in the background, separate coloured timelines, a cover and a sound when someone buzzes, stopping and restarting a film by the GM, an optional countdown after a wrong answer.
 - After every change of the protocol the player page must be deployed and the application rebuilt together.
-- Next: multiple choice questions.
+- Multiple choice questions are built, tested and deployed; the user has not tried them yet.
+- Next: remarks on them, then saved sessions with several question sets.
 
 ## Overview
 
@@ -21,7 +22,7 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 | Signalling service and player page | deployed on Cloudflare; the automated game passes through it |
 | Joining over the internet | works; played with 2 real players, not yet with more |
 | Quiz editor, export and import | works |
-| Multiple choice questions | not started |
+| Multiple choice questions | works; not yet played with real players |
 | Saving and loading sessions | not started |
 
 ## Constants
@@ -69,20 +70,15 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 4. The GM can reveal the answer at any time.
 5. A film or a sound starts by itself, stops while someone is answering and continues after a wrong answer. The GM can stop it, continue it and play it from the beginning. Everyone sets their own volume, also of the buzz signal.
 
+### Multiple choice questions
+1. A question has 2-6 options, one correct, and optionally a photo, a film or a sound. The options are shuffled in every game, in the same order for everyone.
+2. Players choose with the mouse or the keys 1-6. A choice is final, and everyone sees at once who chose what.
+3. The time limit is set per question: 20 s by default, 5-600 s or none. It starts when the question appears, also when there is a film.
+4. Choosing ends when the time is up or everyone present has chosen. The GM then reveals the correct option; until then nobody sees it.
+5. Points are a list by the order of correct answers, e.g. 4, 2, 1, 0; further players get the last value. There is no penalty.
+6. The order is decided by the time on each player's own screen, so a slow connection does not matter. After returning during a question the GM's clock is used.
+
 ## Agreed, not built yet
-
-### Question types
-
-| Type | Prepared by the GM | Question shown to players | Answer shown to players |
-|---|---|---|---|
-| Multiple choice | media as above, 2-6 options, one correct | media, question and options | answer media and the correct option highlighted |
-
-### Multiple choice rules
-- A choice cannot be changed.
-- The default time limit is 20 s. The GM can change it or turn it off.
-- Everyone immediately sees player icons next to the chosen options. The correct option is shown only after the reveal.
-- Speed is measured from the moment the question appears on the given player's screen.
-- Points are a list by order of correct answers, e.g. 4-2-1-0. Further players get the last value.
 
 ### Scoring
 - Before a session the GM can review the questions and change their scoring. The change is saved in the session, not in the question set.
@@ -97,8 +93,7 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 
 ## Next steps
 
-1. Multiple choice questions.
-2. Saved sessions, several question sets, scoring review.
+1. Saved sessions, several question sets, scoring review.
 
 At any time: a game with films and more players. Before giving the application to other people: include FFmpeg with it (now it must be installed separately). Merge `prototype` into `main` when the user decides it is ready, e.g. after that game.
 

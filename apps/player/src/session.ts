@@ -34,6 +34,8 @@ export class Session {
   private encrypted = new Map<string, Uint8Array<ArrayBuffer>>();
   private code = "";
   private identity: Identity = {};
+  /** When the current question appeared on this screen. */
+  private shownAt = 0;
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   getState = () => this.state;
@@ -63,6 +65,9 @@ export class Session {
   }
 
   buzz() { if (this.state.view) this.send({ t: "buzz", question: this.state.view.number - 1 }); }
+  choose(option: number) {
+    if (this.state.view) this.send({ t: "choose", question: this.state.view.number - 1, option, ms: Math.round(performance.now() - this.shownAt) });
+  }
   private send(message: ToGm) { this.peer?.send(message); }
 
   private connect() {
@@ -94,7 +99,12 @@ export class Session {
   }
 
   private receive(message: ToPlayer) {
-    if (message.t === "view") { this.forgetFinished(message.view); this.set({ view: message.view }); void this.unlock(); }
+    if (message.t === "view") {
+      const previous = this.state.view;
+      if (message.view.phase === "question" && (previous?.phase === "countdown" || previous?.number !== message.view.number)) this.shownAt = performance.now();
+      this.forgetFinished(message.view); this.set({ view: message.view });
+      void this.unlock();
+    }
     if (message.t === "welcome") {
       this.identity = { key: message.key };
       saveKey(this.code, message.key);

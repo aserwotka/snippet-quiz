@@ -21,6 +21,8 @@ apps/desktop (C#, WebView2)
 | `packages/shared/src/signaling.ts` | Client of the signalling service |
 | `packages/shared/src/crypto.ts` | AES-GCM encryption of media |
 | `packages/shared/src/Stage.tsx` | The players' main screen, also rendered as the GM's preview |
+| `packages/shared/src/Options.tsx` | Options of a multiple choice question, choosing, who chose what |
+| `apps/gm/src/ChoiceFields.tsx` | Editing options, time limit and points |
 | `apps/gm/src/host.ts` | `Host`: connects `Game` with the network; sends views and media |
 | `packages/shared/src/Clip.tsx` | Playing a film or a sound under the game's control |
 | `packages/shared/src/volume.tsx` | One volume for everything; the generated buzz signal |
@@ -64,7 +66,11 @@ After every change `Host.publish()` sends each player `Game.viewFor(playerId)`, 
 
 Durations are sent as remaining milliseconds, never as timestamps, because clocks differ between computers.
 
-Phases: `lobby → countdown → question ⇄ answering → reveal → countdown … → summary`. With the countdown after a wrong answer turned on: `answering → resuming → question`.
+Phases: `lobby → countdown → question ⇄ answering → reveal → countdown … → summary`. With the countdown after a wrong answer turned on: `answering → resuming → question`. Multiple choice: `question → closed → reveal`, where `closed` means that nobody can choose any more.
+
+A question is answered by choosing when it has `choice`; otherwise aloud. In a set the correct option is the question's `answer`, and `choice.wrong` holds the others; `prepareGame` shuffles them. A player's `choose` message carries the time measured on their screen, which `Game` limits to a believable range.
+
+`Game.nextChangeAt` says when time alone changes the state; `Host` sets its only timer by it.
 
 ## Connecting
 

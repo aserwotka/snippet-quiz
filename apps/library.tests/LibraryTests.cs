@@ -24,7 +24,7 @@ public sealed class LibraryTests : IFileDialogs
 
     private static Stream Bytes(string text) => new MemoryStream(Encoding.UTF8.GetBytes(text));
     private static Question Photo(string id, string? photo) =>
-        new(id, Question.PhotoType, "Pytanie o grę", "Co to?", "Zażółć", 3, 1, photo, new Crop(0.1, 0.2, 0.3, 0.4), null);
+        new(id, Question.PhotoType, "Pytanie o grę", "Co to?", "Zażółć", 3, 1, photo, new Crop(0.1, 0.2, 0.3, 0.4), null, null);
 
     private (string Id, string Photo) CreateSample(string name = "Filmy i gry")
     {
@@ -120,6 +120,26 @@ public sealed class LibraryTests : IFileDialogs
     }
 
     [Fact]
+    public void MultipleChoiceQuestionsAreStoredAndChecked()
+    {
+        var id = _library.Create("Quiz").Id;
+        var question = Photo("q", null) with { Answer = "Zażółć", Choice = new Choice(["B", "\"C\", D"], 20, [4, 2, 1, 0]) };
+        _library.Save(id, new QuizSet("Quiz", [question]));
+        var stored = _library.Open(id).Questions[0];
+        Assert.Equal(question.Choice.Wrong, stored.Choice!.Wrong);
+        Assert.Equal(question.Choice.Points, stored.Choice.Points);
+        Assert.Equal(20, stored.Choice.TimeLimit);
+        Assert.True(stored.IsReady(), "a question with text only is complete");
+
+        Question With(string[] wrong, int limit = 20, int[]? points = null) => question with { Choice = new Choice(wrong, limit, points ?? [1]) };
+        Assert.False(With(["B", " "]).IsReady());
+        Assert.False(With(["B", "b "]).IsReady());
+        Assert.False(With(["zażółć"]).IsReady());
+        foreach (var bad in new[] { With([]), With(["1", "2", "3", "4", "5", "6"]), With(["B"], 3), With(["B"], -1), With(["B"], 20, []), With(["B"], 20, [-1]), With([null!]) })
+            Assert.Throws<InvalidQuizException>(() => _library.Save(id, new QuizSet("Quiz", [bad])));
+    }
+
+    [Fact]
     public void DamagedSetIsListedButDoesNotBreakTheOthers()
     {
         CreateSample();
@@ -159,7 +179,7 @@ public sealed class LibraryTests : IFileDialogs
         var photo = (await Call("POST", $"{url}/media", "data", "image/webp")).Body.GetProperty("name").GetString();
         const string crop = """{"x":0,"y":0,"width":1,"height":1}""";
         string Set(string photoJson, string name = "Nowa") =>
-            $$"""{"name":"{{name}}","questions":[{"id":"q1","type":"photo","name":"N","text":"T","answer":"A","points":2,"penalty":0,"photo":{{photoJson}},"crop":{{crop}},"clip":null}]}""";
+            $$"""{"name":"{{name}}","questions":[{"id":"q1","type":"photo","name":"N","text":"T","answer":"A","points":2,"penalty":0,"photo":{{photoJson}},"crop":{{crop}},"clip":null,"choice":null}]}""";
         Assert.Equal(204, (await Call("PUT", url, Set($"\"{photo}\""))).Status);
         var media = await api.HandleAsync("GET", $"{url}/media/{photo}", null, Stream.Null);
         Assert.Equal("image/webp", media.ContentType);

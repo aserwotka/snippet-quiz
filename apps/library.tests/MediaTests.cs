@@ -112,7 +112,7 @@ public sealed class MediaTests : IDisposable
         var id = _library.Create("Film").Id;
         string Add(string text) => _library.AddMedia(id, "mp4", new MemoryStream(Encoding.UTF8.GetBytes(text)));
         var clip = new Clip(new Fragment(Add("q"), 1, 2.5), new Fragment(Add("a"), 7, 9), @"C:\Users\Someone\film.mkv");
-        var question = new Question("q1", Question.VideoType, "", "T", "A", 1, 0, null, new Crop(0, 0, 1, 1), clip);
+        var question = new Question("q1", Question.VideoType, "", "T", "A", 1, 0, null, new Crop(0, 0, 1, 1), clip, null);
         _library.Save(id, new QuizSet("Film", [question]));
         Assert.Equal(question, _library.Open(id).Questions[0]);
         Assert.Equal(1, _library.List()[0].ReadyCount);
@@ -132,8 +132,10 @@ public sealed class MediaTests : IDisposable
             Assert.Throws<InvalidQuizException>(() => _library.Save(id, new QuizSet("Film", [bad])));
     }
 
-    [Fact]
-    public void ReadsAndUpgradesSetsWithPhotosOnly()
+    [Theory]
+    [InlineData(2, "", "")]
+    [InlineData(3, ", question_file TEXT, question_start REAL, question_end REAL, answer_file TEXT, answer_start REAL, answer_end REAL, source TEXT", ",'q.mp4',1,2,'a.mp4',3,4,'C:\\f.mkv'")]
+    public void ReadsAndUpgradesOlderSets(int version, string columns, string values)
     {
         var folder = Path.Combine(_folder, "library", "Old");
         Directory.CreateDirectory(folder);
@@ -142,18 +144,21 @@ public sealed class MediaTests : IDisposable
         {
             db.Open();
             using var command = db.CreateCommand();
-            command.CommandText = """
+            var (type, photo) = version == 2 ? ("photo", "'abc.webp'") : ("video", "NULL");
+            command.CommandText = $"""
                 CREATE TABLE info (name TEXT NOT NULL);
                 CREATE TABLE question (position INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, type TEXT NOT NULL, name TEXT NOT NULL,
                     text TEXT NOT NULL, answer TEXT NOT NULL, points INTEGER NOT NULL, penalty INTEGER NOT NULL,
-                    photo TEXT, crop_x REAL NOT NULL, crop_y REAL NOT NULL, crop_width REAL NOT NULL, crop_height REAL NOT NULL);
+                    photo TEXT, crop_x REAL NOT NULL, crop_y REAL NOT NULL, crop_width REAL NOT NULL, crop_height REAL NOT NULL{columns});
                 INSERT INTO info VALUES ('Stary');
-                INSERT INTO question VALUES (0,'q1','photo','N','T','A',3,1,'abc.webp',0.1,0.2,0.3,0.4);
-                PRAGMA user_version = 2;
+                INSERT INTO question VALUES (0,'q1','{type}','N','T','A',3,1,{photo},0.1,0.2,0.3,0.4{values});
+                PRAGMA user_version = {version};
                 """;
             command.ExecuteNonQuery();
         }
-        var expected = new Question("q1", "photo", "N", "T", "A", 3, 1, "abc.webp", new Crop(0.1, 0.2, 0.3, 0.4), null);
+        var crop = new Crop(0.1, 0.2, 0.3, 0.4);
+        var expected = version == 2 ? new Question("q1", "photo", "N", "T", "A", 3, 1, "abc.webp", crop, null, null)
+            : new Question("q1", "video", "N", "T", "A", 3, 1, null, crop, new Clip(new Fragment("q.mp4", 1, 2), new Fragment("a.mp4", 3, 4), @"C:\f.mkv"), null);
         var set = _library.Open("Old");
         Assert.Equal(expected, Assert.Single(set.Questions));
         _library.Save("Old", set);

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Clip } from "./Clip.tsx";
+import { Options } from "./Options.tsx";
 import type { MediaKind, PlayerView } from "./protocol.ts";
 import { playBuzz } from "./volume.tsx";
 
@@ -25,8 +26,9 @@ const LOADING: Record<MediaKind, string> = { photo: "Pobieranie zdjęcia…", vi
 /**
  * What players see in the middle of the screen. The Game Master's preview renders the same component.
  * `urls` maps media ids to object URLs of already decrypted items.
+ * `onChoose` is present only where multiple choice questions can be answered.
  */
-export function Stage({ view, urls }: { view: PlayerView; urls: ReadonlyMap<string, string> }) {
+export function Stage({ view, urls, onChoose }: { view: PlayerView; urls: ReadonlyMap<string, string>; onChoose?: ((option: number) => void) | undefined }) {
   const seconds = useSecondsLeft(view.countdownMs, view);
   useBuzzSound(view.answering);
   if (view.phase === "lobby") return <div className="stage"><p className="stage-note">Czekamy, aż Mistrz Gry rozpocznie grę</p></div>;
@@ -34,18 +36,19 @@ export function Stage({ view, urls }: { view: PlayerView; urls: ReadonlyMap<stri
   if (view.phase === "countdown") return <div className="stage"><div className="countdown" key={seconds}>{seconds}</div></div>;
   const shown = view.answer ?? view.question;
   if (!shown) return null;
-  const { id, kind } = shown.media;
-  const url = urls.get(id);
+  const { media } = shown;
+  const url = media && urls.get(media.id);
   const answering = view.phase === "answering" ? view.players.find((p) => p.id === view.answering) : undefined;
   const covered = view.phase === "answering" || view.phase === "resuming";
   return (
-    <div className={covered ? "stage covered" : "stage"}>
+    <div className={["stage", covered && "covered", view.choice && "choice"].filter(Boolean).join(" ")}>
       <h2 className="stage-question">{view.question?.text}</h2>
-      {!url ? <p className="stage-note" role="status">{LOADING[kind]}</p>
+      {!media ? null : !url ? <p className="stage-note" role="status">{LOADING[media.kind]}</p>
         // The key restarts a fragment used both as the question and the answer.
-        : kind !== "photo" ? <Clip key={`${view.answer ? "answer" : "question"} ${id}`} kind={kind} url={url} playing={!covered && !view.paused} replays={view.replays} />
+        : media.kind !== "photo" ? <Clip key={`${view.answer ? "answer" : "question"} ${media.id}`} kind={media.kind} url={url} playing={!covered && !view.paused} replays={view.replays} />
         : <img className="stage-media" src={url} alt={view.answer ? view.answer.text : "Fragment zdjęcia do odgadnięcia"} />}
-      {view.answer && <p className="stage-answer">{view.answer.text}</p>}
+      {view.choice && <Options key={view.number} view={view} onChoose={onChoose} />}
+      {view.answer && !view.choice && <p className="stage-answer">{view.answer.text}</p>}
       {covered && (
         <div className="stage-cover">
           {view.phase === "resuming" ? <div className="countdown" key={seconds}>{seconds}</div> : answering && (

@@ -9,12 +9,18 @@ public sealed record Fragment(string File, double Start, double End);
 /// <param name="Source">Path of the original file on this computer, used for changing the fragments. Never exported.</param>
 public sealed record Clip(Fragment Question, Fragment Answer, string? Source);
 
+/// <summary>Rules of a multiple choice question. The correct option is the question's answer.</summary>
+/// <param name="TimeLimit">Seconds; 0 means no limit.</param>
+/// <param name="Points">For the first, second... correct answer; further players get the last value.</param>
+public sealed record Choice(IReadOnlyList<string> Wrong, int TimeLimit, IReadOnlyList<int> Points);
+
 /// <summary>A question as edited. Drafts may be incomplete: see <see cref="IsReady"/>.</summary>
 /// <param name="Name">Optional label for the Game Master; never shown to players.</param>
 /// <param name="Photo">File name in the media folder of the set; only in photo questions.</param>
 /// <param name="Clip">Only in video and audio questions.</param>
+/// <param name="Choice">Null in questions answered aloud. A multiple choice question may have no media.</param>
 public sealed record Question(
-    string Id, string Type, string Name, string Text, string Answer, int Points, int Penalty, string? Photo, Crop Crop, Clip? Clip)
+    string Id, string Type, string Name, string Text, string Answer, int Points, int Penalty, string? Photo, Crop Crop, Clip? Clip, Choice? Choice)
 {
     public const string PhotoType = "photo", VideoType = "video", AudioType = "audio";
 
@@ -22,7 +28,14 @@ public sealed record Question(
     public IEnumerable<string> Files() =>
         Photo is not null ? [Photo] : Clip is not null ? new[] { Clip.Question.File, Clip.Answer.File }.Distinct() : [];
 
-    public bool IsReady() => (Photo is not null || Clip is not null) && !string.IsNullOrWhiteSpace(Text) && !string.IsNullOrWhiteSpace(Answer);
+    public bool IsReady()
+    {
+        if (string.IsNullOrWhiteSpace(Text) || string.IsNullOrWhiteSpace(Answer)) return false;
+        if (Choice is null) return Photo is not null || Clip is not null;
+        // Two equal options could not be told apart.
+        var options = Choice.Wrong.Append(Answer).Select(o => o.Trim()).ToList();
+        return options.All(o => o.Length > 0) && options.Distinct(StringComparer.CurrentCultureIgnoreCase).Count() == options.Count;
+    }
 }
 
 public sealed record QuizSet(string Name, IReadOnlyList<Question> Questions);

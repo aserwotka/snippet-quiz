@@ -88,12 +88,14 @@ function JoinForm({ busy, problem }: { busy: boolean; problem: Problem | null })
   );
 }
 
+const choose = (option: number) => session.choose(option);
+
 function GameScreen({ view, urls, playerKey, online }: { view: PlayerView; urls: ReadonlyMap<string, string>; playerKey: string; online: boolean }) {
   return (
     <>
-      <main className="board"><Stage view={view} urls={urls} /></main>
+      <main className="board"><Stage view={view} urls={urls} onChoose={online ? choose : undefined} /></main>
       <footer>
-        {view.phase !== "summary" && <Buzzer view={view} online={online} />}
+        {view.phase !== "summary" && view.mode === "voice" && <Buzzer view={view} online={online} />}
         <ul className="players" aria-label="Wyniki">
           {byScore(view.players).map((p) => (
             <li key={p.id} className={[p.id === view.you && "you", p.id === view.answering && "answering", !p.connected && "away"].filter(Boolean).join(" ")}>

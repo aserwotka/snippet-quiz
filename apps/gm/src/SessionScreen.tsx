@@ -25,7 +25,9 @@ export function SessionScreen({ host, onExit }: { host: Host; onExit: () => void
         </section>
         {game.phase === "lobby" ? <LobbySettings host={host} /> : game.phase !== "summary" && (
           <section className="panel question">
-            <p className="muted">Pytanie {game.index + 1} z {game.questions.length}, za poprawną odpowiedź {game.question.points} pkt, za błędną {-game.question.penalty || 0} pkt</p>
+            <p className="muted">Pytanie {game.index + 1} z {game.questions.length}, {game.question.choice
+              ? `punkty za kolejne poprawne odpowiedzi: ${game.question.choice.points.join(", ")}`
+              : `za poprawną odpowiedź ${game.question.points} pkt, za błędną ${-game.question.penalty || 0} pkt`}</p>
             <h2>{game.question.text}</h2>
             <p className="answer">Odpowiedź: <strong>{game.question.answer}</strong></p>
           </section>
@@ -105,7 +107,8 @@ function Controls({ host, answering }: { host: Host; answering: Player | undefin
     <section className="controls" aria-label="Sterowanie">
       {game.phase === "lobby" && <button className="primary" disabled={!game.players.some((p) => p.connected)} onClick={() => host.act((g) => g.start())}>Start</button>}
       {game.countingDown && <p className="muted">Odliczanie…</p>}
-      {game.phase === "question" && <p>Czekamy na zgłoszenie</p>}
+      {game.phase === "question" && !game.question.choice && <p>Czekamy na zgłoszenie</p>}
+      {(game.phase === "question" || game.phase === "closed") && game.question.choice && <p>Odpowiedzi: {game.chosen} z {game.players.length}</p>}
       {answering && (
         <>
           <p className="floor"><span className="avatar">{answering.avatar}</span> Odpowiada <strong>{answering.nick}</strong></p>
@@ -119,7 +122,7 @@ function Controls({ host, answering }: { host: Host; answering: Player | undefin
           <button onClick={() => host.act((g) => g.replay())}>Od początku</button>
         </>
       )}
-      {(game.phase === "question" || game.phase === "answering" || game.phase === "resuming") && <button onClick={() => host.act((g) => g.reveal())}>Pokaż odpowiedź</button>}
+      {(game.phase === "question" || game.phase === "answering" || game.phase === "resuming" || game.phase === "closed") && <button onClick={() => host.act((g) => g.reveal())}>Pokaż odpowiedź</button>}
       {game.phase === "reveal" && <button className="primary" onClick={() => host.act((g) => g.next())}>{last ? "Zakończ grę" : "Następne pytanie"}</button>}
       {waitingNote}
     </section>

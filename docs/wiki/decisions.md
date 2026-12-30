@@ -19,6 +19,7 @@ Status as of 2026-12-30.
 | Version 1 of the set format is not read, later ones are | The user agreed to drop version 1. Version 2 contains real sets, so it is upgraded with the next save |
 | Fragments are cut when chosen, not during the game | Players get small files in one format, and the original may be moved |
 | H.264 and AAC in MP4, at most 720p, 30 fps, 2 Mb/s | Works in all browsers; the GM's upload is shared by 8 players |
+| The time of a choice is measured by the player's page | Fair to slow connections. The page could lie, but the difference is limited to 2 s, and friends play |
 | FFmpeg as a separate program | Reads practically every format; looked up in the folder `ffmpeg` next to the application, then in PATH |
 | Unfinished questions are skipped after a warning | A half-prepared set can still be played |
 | MIT licence | Chosen by the user |

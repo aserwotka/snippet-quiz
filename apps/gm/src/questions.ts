@@ -1,5 +1,5 @@
-import { encryptMedia, newMediaKey, randomCode, type MediaKind, type MediaRef, type VoiceQuestion } from "@snippet-quiz/shared";
-import { isReady, mediaUrl, type Crop, type QuizSet } from "./api.ts";
+import { encryptMedia, newMediaKey, randomCode, type MediaKind, type MediaRef, type Question } from "@snippet-quiz/shared";
+import { isReady, mediaUrl, type Choice, type Crop, type QuizSet } from "./api.ts";
 
 const MAX_STORED_SIDE = 1920;
 const MAX_FRAGMENT_SIDE = 1280;
@@ -27,7 +27,7 @@ export async function shrinkPhoto(file: Blob): Promise<Blob> {
 type Load = () => Promise<Uint8Array<ArrayBuffer>>;
 
 export interface Prepared {
-  questions: VoiceQuestion[];
+  questions: Question[];
   /** Loads encrypted items, as sent to players. */
   media: Map<string, Load>;
   /** Addresses of plain items for the Game Master's own screen. */
@@ -36,6 +36,16 @@ export interface Prepared {
 
 // The current and the next question, two items each.
 const KEPT_IN_MEMORY = 4;
+
+/** Puts the options in a random order, the same for all players. */
+function shuffled(answer: string, { wrong, timeLimit, points }: Choice): NonNullable<Question["choice"]> {
+  const options = [answer, ...wrong].map((text, i) => ({ text: text.trim(), correct: i === 0 }));
+  for (let i = options.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [options[i], options[j]] = [options[j]!, options[i]!];
+  }
+  return { options: options.map((o) => o.text), correct: options.findIndex((o) => o.correct), limitSeconds: timeLimit, points };
+}
 
 /** Turns the finished questions of a set into a game. */
 export async function prepareGame(setId: string, set: QuizSet): Promise<Prepared> {
@@ -65,9 +75,11 @@ export async function prepareGame(setId: string, set: QuizSet): Promise<Prepared
     return response.blob();
   };
 
-  const questions: VoiceQuestion[] = [];
+  const questions: Question[] = [];
   // One at a time, so that large sets do not decode all photos at once.
-  for (const { type, text, answer, points, penalty, photo, crop, clip } of set.questions.filter(isReady)) {
+  for (const q of set.questions.filter(isReady)) {
+    const { type, photo, crop, clip } = q;
+    const base = { text: q.text, answer: q.answer, points: q.points, penalty: q.penalty, choice: q.choice && shuffled(q.answer, q.choice) };
     if (clip) {
       const kind = type;
       const addClip = async (file: string) => {
@@ -77,14 +89,15 @@ export async function prepareGame(setId: string, set: QuizSet): Promise<Prepared
       const questionMedia = await addClip(clip.question.file);
       // Sent once when both are the same fragment.
       const answerMedia = clip.answer.file === clip.question.file ? questionMedia : await addClip(clip.answer.file);
-      questions.push({ text, answer, points, penalty, questionMedia, answerMedia });
+      questions.push({ ...base, questionMedia, answerMedia });
       continue;
     }
-    const whole = await read(photo!);
+    if (!photo) { questions.push({ ...base, questionMedia: null, answerMedia: null }); continue; }
+    const whole = await read(photo);
     const image = await createImageBitmap(whole);
     const fragment = await render(image, crop, MAX_FRAGMENT_SIDE, 4);
     image.close();
-    questions.push({ text, answer, points, penalty, questionMedia: addBlob(fragment), answerMedia: addBlob(whole) });
+    questions.push({ ...base, questionMedia: addBlob(fragment), answerMedia: addBlob(whole) });
   }
   return { questions, media, urls };
 }

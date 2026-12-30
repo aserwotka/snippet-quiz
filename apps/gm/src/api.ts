@@ -11,6 +11,15 @@ export interface Clip {
   source: string | null;
 }
 
+/** Rules of a multiple choice question; the correct option is the question's answer. */
+export interface Choice {
+  wrong: string[];
+  /** Seconds; 0 means no limit. */
+  timeLimit: number;
+  /** For the first, second... correct answer; further players get the last value. */
+  points: number[];
+}
+
 /** An original file opened for choosing fragments. */
 export interface MediaSource { id: string; path: string; name: string; kind: "video" | "audio"; duration: number; playable: boolean }
 
@@ -28,6 +37,8 @@ export interface Question {
   /** Fractions of the photo's size, so the selection does not depend on the resolution. */
   crop: Crop;
   clip: Clip | null;
+  /** Null in questions answered aloud. A multiple choice question may have no media. */
+  choice: Choice | null;
 }
 
 export interface QuizSet { name: string; questions: Question[] }
@@ -36,7 +47,18 @@ export interface QuizSetSummary { id: string; name: string; questionCount: numbe
 export const MAX_SET_NAME = 80;
 export const MAX_QUESTION_NAME = 100;
 export const MAX_FRAGMENT_SECONDS = 120;
-export const isReady = (q: Question) => (q.photo !== null || q.clip !== null) && q.text.trim() !== "" && q.answer.trim() !== "";
+/** What is missing for a question to be used in a game, in words for the Game Master. The library checks the same. */
+export function missingParts(q: Question): string[] {
+  const missing: string[] = [];
+  if (!q.choice && !q.photo && !q.clip) missing.push("zdjęcie, film lub dźwięk");
+  if (!q.text.trim()) missing.push("treść pytania");
+  if (!q.choice) { if (!q.answer.trim()) missing.push("odpowiedź"); return missing; }
+  const options = [q.answer, ...q.choice.wrong].map((o) => o.trim().toLocaleLowerCase());
+  if (options.some((o) => !o)) missing.push("wszystkie odpowiedzi");
+  else if (new Set(options).size < options.length) missing.push("różne odpowiedzi (dwie są takie same)");
+  return missing;
+}
+export const isReady = (q: Question) => missingParts(q).length === 0;
 export const mediaUrl = (setId: string, name: string) => `/api/sets/${encodeURIComponent(setId)}/media/${name}`;
 
 export class ApiError extends Error {

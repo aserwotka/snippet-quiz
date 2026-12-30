@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 
@@ -7,9 +8,9 @@ namespace SnippetQuiz.Library;
 internal static partial class QuizFile
 {
     public const string FileName = "quiz.sqlite";
-    private const int FormatVersion = 3;
-    // Version 2 had only photos. It is read as it is and becomes version 3 with the next save.
-    private const int PhotoOnlyVersion = 2;
+    private const int FormatVersion = 4;
+    // Version 2 had only photos, version 3 had no multiple choice. They are upgraded with the next save.
+    private const int OldestVersion = 2;
     private const int MaxQuestions = 1000;
 
     [GeneratedRegex(@"\A[A-Za-z0-9]{1,64}\.(webp|png|jpg|mp4|m4a)\z")]
@@ -43,6 +44,12 @@ internal static partial class QuizFile
                 Require(clip.Source is null or { Length: <= 1000 }, "Path too long");
             }
             Require(q.Name is { Length: <= 100 }, "Question name too long");
+            if (q.Choice is { } choice)
+            {
+                Require(choice.Wrong is { Count: >= 1 and <= 5 } && choice.Wrong.All(o => o is { Length: <= 200 }) && q.Answer is { Length: <= 200 }, "Invalid options");
+                Require(choice.TimeLimit is 0 or (>= 5 and <= 600), "Invalid time limit");
+                Require(choice.Points is { Count: >= 1 and <= 8 } && choice.Points.All(p => p is >= 0 and <= 1000), "Invalid points");
+            }
             Require(q.Text is { Length: <= 500 } && q.Answer is { Length: <= 500 }, "Text too long");
             Require(q.Points is >= 0 and <= 1000 && q.Penalty is >= 0 and <= 1000, "Points out of range");
             Require(q.Photo is null || IsMediaName(q.Photo) && Path.GetExtension(q.Photo) is ".webp" or ".png" or ".jpg", "Invalid photo name");
@@ -74,19 +81,22 @@ internal static partial class QuizFile
                 text TEXT NOT NULL, answer TEXT NOT NULL, points INTEGER NOT NULL, penalty INTEGER NOT NULL,
                 photo TEXT, crop_x REAL NOT NULL, crop_y REAL NOT NULL, crop_width REAL NOT NULL, crop_height REAL NOT NULL,
                 question_file TEXT, question_start REAL, question_end REAL,
-                answer_file TEXT, answer_start REAL, answer_end REAL, source TEXT);
+                answer_file TEXT, answer_start REAL, answer_end REAL, source TEXT,
+                time_limit INTEGER, order_points TEXT, wrong TEXT);
             PRAGMA user_version = {FormatVersion};
             """);
         Execute(db, "INSERT INTO info VALUES ($name)", ("$name", set.Name.Trim()));
         for (var i = 0; i < set.Questions.Count; i++)
         {
             var q = set.Questions[i];
-            Execute(db, "INSERT INTO question VALUES ($position,$id,$type,$name,$text,$answer,$points,$penalty,$photo,$x,$y,$w,$h,$qf,$qs,$qe,$af,$as,$ae,$source)",
+            Execute(db, "INSERT INTO question VALUES ($position,$id,$type,$name,$text,$answer,$points,$penalty,$photo,$x,$y,$w,$h,$qf,$qs,$qe,$af,$as,$ae,$source,$limit,$order,$wrong)",
                 ("$position", i), ("$id", q.Id), ("$type", q.Type), ("$name", q.Name), ("$text", q.Text), ("$answer", q.Answer),
                 ("$points", q.Points), ("$penalty", q.Penalty), ("$photo", q.Photo),
                 ("$x", q.Crop.X), ("$y", q.Crop.Y), ("$w", q.Crop.Width), ("$h", q.Crop.Height),
                 ("$qf", q.Clip?.Question.File), ("$qs", q.Clip?.Question.Start), ("$qe", q.Clip?.Question.End),
-                ("$af", q.Clip?.Answer.File), ("$as", q.Clip?.Answer.Start), ("$ae", q.Clip?.Answer.End), ("$source", q.Clip?.Source));
+                ("$af", q.Clip?.Answer.File), ("$as", q.Clip?.Answer.Start), ("$ae", q.Clip?.Answer.End), ("$source", q.Clip?.Source),
+                ("$limit", q.Choice?.TimeLimit), ("$order", q.Choice is null ? null : JsonSerializer.Serialize(q.Choice.Points)),
+                ("$wrong", q.Choice is null ? null : JsonSerializer.Serialize(q.Choice.Wrong)));
         }
         transaction.Commit();
     }
@@ -104,7 +114,8 @@ internal static partial class QuizFile
             using var command = db.CreateCommand();
             command.CommandText = $"""
                 SELECT id, type, name, text, answer, points, penalty, photo, crop_x, crop_y, crop_width, crop_height,
-                    {(version == PhotoOnlyVersion ? "NULL" : "question_file, question_start, question_end, answer_file, answer_start, answer_end, source")}
+                    {(version < 3 ? "NULL, NULL, NULL, NULL, NULL, NULL, NULL" : "question_file, question_start, question_end, answer_file, answer_start, answer_end, source")},
+                    {(version < 4 ? "NULL, NULL, NULL" : "time_limit, order_points, wrong")}
                 FROM question ORDER BY position LIMIT {MaxQuestions + 1}
                 """;
             using var row = command.ExecuteReader();
@@ -115,12 +126,14 @@ internal static partial class QuizFile
                     row.IsDBNull(12) ? null : new Clip(
                         new Fragment(row.GetString(12), row.GetDouble(13), row.GetDouble(14)),
                         new Fragment(row.GetString(15), row.GetDouble(16), row.GetDouble(17)),
-                        row.IsDBNull(18) ? null : row.GetString(18))));
+                        row.IsDBNull(18) ? null : row.GetString(18)),
+                    row.IsDBNull(19) ? null : new Choice(
+                        JsonSerializer.Deserialize<string[]>(row.GetString(21))!, row.GetInt32(19), JsonSerializer.Deserialize<int[]>(row.GetString(20))!)));
             var set = new QuizSet(name, questions);
             Validate(set);
             return set;
         }
-        catch (Exception e) when (e is SqliteException or InvalidOperationException or InvalidCastException or OverflowException)
+        catch (Exception e) when (e is SqliteException or JsonException or InvalidOperationException or InvalidCastException or OverflowException)
         {
             throw new InvalidQuizException("The database of the question set is damaged", e);
         }
@@ -131,7 +144,7 @@ internal static partial class QuizFile
         using var command = db.CreateCommand();
         command.CommandText = "PRAGMA user_version";
         var version = (long)command.ExecuteScalar()!;
-        if (version is not (FormatVersion or PhotoOnlyVersion) && !(allowEmpty && version == 0))
+        if (version is not (>= OldestVersion and <= FormatVersion) && !(allowEmpty && version == 0))
             throw new InvalidQuizException($"Unsupported format version {version}");
         return version;
     }

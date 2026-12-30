@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { Game, type Player, type VoiceQuestion } from "./game.ts";
+import { Game, type Player, type Question } from "./game.ts";
 import { decryptMedia, encryptMedia } from "./crypto.ts";
 import { parseToGm } from "./protocol.ts";
 import { randomCode } from "./ids.ts";
 
 let time = 0;
-const question = (n: number): VoiceQuestion => ({
+const question = (n: number): Question => ({
   text: `Question ${n}`, answer: `Secret ${n}`, points: 3, penalty: 1,
   questionMedia: { id: `q${n}`, key: `kq${n}`, kind: "video" }, answerMedia: { id: `a${n}`, key: `ka${n}`, kind: "photo" },
+  choice: null,
 });
 let game: Game, ann: Player, bob: Player;
 const toQuestion = () => { time += 3000; game.tick(); };
@@ -166,3 +167,82 @@ it("drops malformed player messages", () => {
 });
 
 it("generates codes without ambiguous characters", () => expect(randomCode(2000)).toMatch(/^[A-HJKMNP-Z2-9]{2000}$/));
+
+describe("a multiple choice question", () => {
+  let cid: Player;
+  const start = (limitSeconds = 20, points = [4, 2, 1]) => {
+    const choice: Question = { ...question(1), questionMedia: null, answerMedia: null, choice: { options: ["A", "B", "C"], correct: 1, limitSeconds, points } };
+    game = new Game([choice, question(2)], { countdownSeconds: 3, lockoutSeconds: 5, countdownAfterWrong: false }, () => time);
+    [ann, bob, cid] = ["Ann", "Bob", "Cid"].map((nick) => game.join({ nick }) as Player) as [Player, Player, Player];
+    game.start();
+    toQuestion();
+  };
+  const scores = () => [ann, bob, cid].map((p) => p.score);
+
+  it("gives points by the time on the players' own screens", () => {
+    start();
+    time += 3000;
+    expect(game.choose(ann.id, 0, 1, 2900)).toBe(true);
+    expect(game.choose(bob.id, 0, 1, 2500)).toBe(true); // Arrived later, but was faster.
+    expect(game.phase).toBe("question");
+    expect(game.choose(cid.id, 0, 2, 1000)).toBe(true);
+    expect(game.phase).toBe("closed");
+    expect(scores()).toEqual([0, 0, 0]);
+    game.reveal();
+    expect(scores()).toEqual([2, 4, 0]);
+    game.reveal();
+    expect(scores()).toEqual([2, 4, 0]);
+    expect(game.viewFor(ann.id).choice).toMatchObject({ correct: 1, gains: [{ id: bob.id, points: 4 }, { id: ann.id, points: 2 }] });
+    game.next();
+    expect(game.viewFor(ann.id)).toMatchObject({ mode: "voice", choice: null });
+  });
+  it("shows choices at once, but the correct option only after the reveal", () => {
+    start();
+    game.choose(ann.id, 0, 1, 0);
+    const view = game.viewFor(bob.id);
+    expect(view.choice).toEqual({ options: ["A", "B", "C"], picks: [{ id: ann.id, option: 1 }], limitMs: 20_000, correct: null, gains: [] });
+    expect(JSON.stringify(view)).not.toContain("Secret");
+  });
+  it("accepts only one valid choice and no buzzing", () => {
+    start();
+    expect(game.buzz(ann.id, 0)).toBe(false);
+    for (const option of [-1, 3, 0.5]) expect(game.choose(ann.id, 0, option, 0)).toBe(false);
+    expect(game.choose(ann.id, 1, 1, 0)).toBe(false);
+    expect(game.choose(ann.id, 0, 0, 0)).toBe(true);
+    expect(game.choose(ann.id, 0, 1, 0)).toBe(false);
+    game.reveal();
+    expect(game.choose(bob.id, 0, 1, 0)).toBe(false);
+    expect(scores()).toEqual([0, 0, 0]);
+  });
+  it("closes when the time is up", () => {
+    start(10);
+    time += 10_400;
+    expect(game.tick()).toBe(false);
+    expect(game.choose(ann.id, 0, 1, 9990)).toBe(true); // Sent in time, delayed on the way.
+    time += 100;
+    expect(game.tick()).toBe(true);
+    expect(game.phase).toBe("closed");
+    expect(game.choose(bob.id, 0, 1, 0)).toBe(false);
+    start(0);
+    expect(game.nextChangeAt).toBe(null);
+    expect(game.viewFor(ann.id).choice!.limitMs).toBe(null);
+  });
+  it("does not believe impossible times or times after returning", () => {
+    start();
+    time += 8000;
+    game.choose(ann.id, 0, 1, 7000);
+    game.disconnect(bob.id);
+    game.join({ key: bob.key });
+    game.choose(bob.id, 0, 1, 10);
+    game.choose(cid.id, 0, 1, 10); // Counted as 6000 ms.
+    game.reveal();
+    expect(scores()).toEqual([2, 1, 4]);
+  });
+  it("does not wait for players who left", () => {
+    start();
+    game.disconnect(cid.id);
+    game.choose(ann.id, 0, 0, 0);
+    game.choose(bob.id, 0, 0, 0);
+    expect(game.phase).toBe("closed");
+  });
+});

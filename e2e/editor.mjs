@@ -202,6 +202,32 @@ try {
   await gm.getByText("Nie można odczytać tego pliku").waitFor();
   step("a wrong file is reported");
 
+  await gm.getByLabel("Zamknięte").check();
+  await gm.getByText("Do dokończenia: treść pytania, wszystkie odpowiedzi").waitFor();
+  await gm.getByLabel("Treść pytania").fill("Ile to 2 + 2?");
+  await gm.getByLabel("Poprawna odpowiedź").fill("4");
+  await gm.getByLabel("Błędna odpowiedź 1", { exact: true }).fill("3");
+  await gm.getByLabel("Błędna odpowiedź 2", { exact: true }).fill(" 4 ");
+  await gm.getByLabel("Usuń błędną odpowiedź 3").click();
+  await gm.getByText("dwie są takie same").waitFor();
+  await gm.getByLabel("Błędna odpowiedź 2", { exact: true }).fill("5");
+  await gm.getByText("Do dokończenia").waitFor({ state: "detached" });
+  await gm.getByLabel("Limit czasu").fill("45");
+  await gm.getByLabel("Punkty za kolejne").fill("5 -");
+  await gm.getByLabel("Punkty za kolejne").fill("5-3-x");
+  await gm.getByText("Wpisz od 1 do 8 liczb").waitFor();
+  await gm.getByLabel("Punkty za kolejne").fill("5-3-1");
+  await gm.getByLabel("Na głos").check();
+  await gm.getByLabel("Zamknięte").check();
+  await gm.screenshot({ path: "e2e/output/choice-editor.png" });
+  await saved();
+  assert.deepEqual((await library()).at(-1).choice, { wrong: ["3", "5"], timeLimit: 45, points: [5, 3, 1] });
+  assert.equal((await gm.evaluate(async () => (await (await fetch("/api/sets")).json())[0])).readyCount, 2, "a question with text only is complete");
+  await gm.getByLabel("Bez limitu").check();
+  await saved();
+  assert.equal((await library()).at(-1).choice.timeLimit, 0);
+  step("a multiple choice question created");
+
   // Dragging the selection of a photo must stay smooth.
   await browser.newPage({ viewport: { width: 1600, height: 1000 } }).then(async (p) => {
     await p.setContent(`<style>body{margin:0}</style>${readFileSync("e2e/fixtures/lighthouse.svg", "utf8")}`);

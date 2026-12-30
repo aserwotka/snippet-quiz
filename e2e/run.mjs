@@ -36,12 +36,14 @@ const isUp = (url) => fetch(url).then(async (r) => (await r.text()).includes("Sn
 
 // The interface normally gets question sets from the Windows application; here the test answers instead.
 const photo = (id, text, answer, points, penalty, x, y, width, height) =>
-  ({ id, type: "photo", name: "", text, answer, points, penalty, photo: `${id}.svg`, crop: { x, y, width, height }, clip: null });
+  ({ id, type: "photo", name: "", text, answer, points, penalty, photo: `${id}.svg`, crop: { x, y, width, height }, clip: null, choice: null });
 const SET = { name: "Testowy", questions: [
   photo("lighthouse", "Co to za budowla?", "Latarnia morska", 3, 0, 0.44, 0.4, 0.13, 0.16),
   photo("balloon", "Czym można tak podróżować?", "Balon na ogrzane powietrze", 2, 1, 0.44, 0.7, 0.12, 0.18),
   photo("saturn", "Fragment czego widać na obrazku?", "Saturn i jego pierścienie", 4, 2, 0.14, 0.5, 0.2, 0.22),
   { ...photo("film", "Jaki to film?", "Obraz kontrolny", 1, 0, 0, 0, 1, 1), type: "video", photo: null, clip: { question: { file: "question.mp4", start: 0, end: 3 }, answer: { file: "answer.mp4", start: 3, end: 5 }, source: null } },
+  { ...photo("balloon", "Co unosi balon?", "Ciepłe powietrze", 0, 0, 0.44, 0.7, 0.12, 0.18), id: "closed", choice: { wrong: ["Woda", "Piasek", "Prąd"], timeLimit: 20, points: [4, 2, 1] } },
+  { ...photo("text", "Ile to 2 + 2?", "4", 0, 0, 0, 0, 1, 1), photo: null, choice: { wrong: ["3", "5"], timeLimit: 5, points: [3] } },
   { ...photo("draft", "Niedokończone", "", 1, 0, 0, 0, 1, 1), photo: null },
 ] };
 async function serveLibrary(page) {
@@ -51,7 +53,7 @@ async function serveLibrary(page) {
     const file = /media\/(\w+)\.svg$/.exec(route.request().url())?.[1];
     // Edge decodes SVG only through <img>, so the fixtures are converted to PNG beforehand.
     if (file) return route.fulfill({ contentType: "image/png", body: PHOTOS[file] });
-    if (route.request().url().endsWith("/api/sets")) return route.fulfill({ json: [{ id: "test", name: SET.name, questionCount: 5, readyCount: 4, readable: true }] });
+    if (route.request().url().endsWith("/api/sets")) return route.fulfill({ json: [{ id: "test", name: SET.name, questionCount: 7, readyCount: 6, readable: true }] });
     return route.fulfill({ json: SET });
   });
 }
@@ -101,9 +103,9 @@ try {
   const button = (page, name) => page.getByRole("button", { name, exact: true });
 
   const gm = await open("gm", GM_URL);
-  await gm.getByText("5 pytań, niedokończone: 1").waitFor();
+  await gm.getByText("7 pytań, niedokończone: 1").waitFor();
   await button(gm, "Graj").click();
-  await gm.getByText("zostaną pominięte (1 z 5)").waitFor();
+  await gm.getByText("zostaną pominięte (1 z 7)").waitFor();
   await gm.screenshot({ path: "e2e/output/incomplete.png" });
   await button(gm, "Graj mimo to").click(); // The set has an unfinished question.
   const code = await gm.locator(".room-code").textContent();
@@ -237,6 +239,45 @@ try {
   await Promise.all(films.map((p) => p.waitForFunction(() => { const v = document.querySelector("video"); return v?.currentTime > 0.1 && Math.abs(v.duration - 2) < 0.2; })));
   assert.ok(Math.abs((await film(players[1])).volume - 0.04) < 0.001, "the volume is remembered");
   step("a film plays for everyone, stops for an answer, continues and can be replayed");
+  await button(gm, "Następne pytanie").click();
+
+  const scoreOf = async (nick) => Number(await gm.getByLabel(`Punkty: ${nick}`, { exact: true }).textContent());
+  const option = (p, text) => p.locator(".option", { hasText: text });
+  await Promise.all(players.map((p) => p.locator(".option:enabled").first().waitFor()));
+  assert.equal(await players[0].locator(".buzzer").count(), 0, "no buzzer in a multiple choice question");
+  const order = await players[0].locator(".option-text").allTextContents();
+  for (const p of [...players, gm]) assert.deepEqual(await p.locator(".option-text").allTextContents(), order, "the same order for everyone");
+  const before = await Promise.all(players.map((_, i) => scoreOf(`Gracz ${i + 1}`)));
+  await option(players[2], "Ciepłe powietrze").click();
+  await Promise.all([...players, gm].map((p) => option(p, "Ciepłe powietrze").getByText("Gracz 3").waitFor()));
+  assert.ok(await option(players[2], "Woda").isDisabled(), "a choice is final");
+  assert.equal(await players[4].locator(".option.correct").count(), 0, "the correct option stays hidden");
+  const at = order.findIndex((o) => o.includes("Woda"));
+  await players[3].keyboard.press(String(at + 1));
+  await gm.getByText("Odpowiedzi: 2 z 8").waitFor();
+  await players[4].screenshot({ path: `${OUTPUT}/player-choice.png` });
+  for (const i of [0, 1, 4, 5, 6, 7]) { await option(players[i], "Ciepłe powietrze").click(); await gm.getByText(`Odpowiedzi: ${[0, 1, 4, 5, 6, 7].indexOf(i) + 3} z 8`).waitFor(); }
+  await players[4].getByText("Koniec wybierania").waitFor();
+  assert.equal(await scoreOf("Gracz 3"), before[2], "no points before the reveal");
+  await button(gm, "Pokaż odpowiedź").click();
+  await Promise.all(players.map((p) => p.locator(".option.correct", { hasText: "Ciepłe powietrze" }).waitFor()));
+  const gained = (await Promise.all(players.map((_, i) => scoreOf(`Gracz ${i + 1}`)))).map((s, i) => s - before[i]);
+  assert.deepEqual(gained, [2, 1, 4, 0, 1, 1, 1, 1], "points by order, the last value for the rest");
+  for (const p of players) assert.ok(await p.locator(".board").evaluate((b) => b.scrollHeight <= b.clientHeight), "everything fits on the screen after the reveal");
+  await players[4].screenshot({ path: `${OUTPUT}/player-choice-answer.png` });
+  await gm.screenshot({ path: `${OUTPUT}/gm-choice-answer.png` });
+  step("a multiple choice question: visible choices, points by order");
+
+  await button(gm, "Następne pytanie").click();
+  await option(players[0], "4").click();
+  assert.equal(await players[1].locator(".stage-media").count(), 0);
+  await players[1].getByText(/Pozostało [1-5] s/).waitFor();
+  await players[1].screenshot({ path: `${OUTPUT}/player-choice-text.png` });
+  await players[1].getByText("Koniec wybierania").waitFor();
+  assert.ok(await option(players[1], "4").isDisabled(), "too late");
+  await button(gm, "Pokaż odpowiedź").click();
+  await players[1].locator(".option.correct", { hasText: "4" }).waitFor();
+  step("a question with text only closes when the time is up");
   await button(gm, "Zakończ grę").click();
   await Promise.all(players.map((p) => p.getByText("Koniec gry").waitFor()));
   await players[0].screenshot({ path: `${OUTPUT}/player-summary.png` });

@@ -44,3 +44,24 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .clip progress { width: 100%; height: .4rem; accent-color: var(--accent); }
 .volume { display: flex; align-items: center; gap: .6rem; color: var(--muted); }
 input[type=range] { padding: 0; accent-color: var(--accent); }
+.stage.choice { gap: .75rem; }
+.stage.choice .stage-media { max-height: 32vh; }
+.options { width: min(60rem, 100%); display: grid; gap: .6rem; }
+.options-time { min-height: 1.6em; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.options-time:empty { display: none; }
+.options-time strong { color: var(--accent); font-size: 1.3rem; }
+.options ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: .6rem; }
+.options .two { --columns: 2; }
+.options .three { --columns: 3; }
+@media (max-width: 45rem) { .options ol { --columns: 1 !important; } }
+.option { width: 100%; height: 100%; min-height: 4.2rem; display: grid; align-content: center; gap: .4rem; text-align: left; background: var(--panel); border: 2px solid var(--line); border-radius: 12px; padding: .7rem 1rem; }
+.option:disabled { opacity: 1; cursor: default; }
+.option:hover:not(:disabled) { border-color: var(--accent); }
+.option.mine { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+.option.correct { border-color: var(--good); background: color-mix(in srgb, var(--good) 22%, var(--panel)); }
+.option.wrong { opacity: .55; }
+.option-text { font-size: 1.15rem; overflow-wrap: anywhere; }
+.option-picks { display: flex; flex-wrap: wrap; gap: .35rem; }
+.pick { display: inline-flex; align-items: center; gap: .3rem; background: var(--bg); border-radius: 99px; padding: .1rem .6rem .1rem .4rem; font-size: .85rem; }
+.pick .avatar { font-size: 1.1rem; }
+.pick strong { color: var(--good); }
