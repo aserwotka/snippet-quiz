@@ -1,16 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { randomCode } from "@snippet-quiz/shared";
-import { ApiError, MAX_QUESTION_NAME, MAX_SET_NAME, api, isReady, mediaUrl, type Crop, type Fragment, type MediaSource, type Question, type QuizSet } from "./api.ts";
+import { ApiError, MAX_QUESTION_NAME, MAX_SET_NAME, api, isReady, mediaUrl, type Clip, type Crop, type Fragment, type MediaSource, type Question, type QuizSet } from "./api.ts";
 import { Autosave, type SaveStatus } from "./autosave.ts";
-import { ClipEditor, formatTime } from "./ClipEditor.tsx";
+import { ClipEditor, formatTime, type Choice } from "./ClipEditor.tsx";
 import { CropBox } from "./CropBox.tsx";
 import { Confirm } from "./Dialog.tsx";
+import { pathOf } from "./dropped.ts";
 import { shrinkPhoto } from "./questions.ts";
 
 const WHOLE: Crop = { x: 0, y: 0, width: 1, height: 1 };
 // Not the whole photo: forgetting to select a fragment must not give the answer away.
 const INITIAL_CROP: Crop = { x: 1 / 3, y: 1 / 3, width: 1 / 3, height: 1 / 3 };
 const STATUS: Record<SaveStatus, string> = { saved: "Zapisano", saving: "Zapisywanie…", failed: "Nie udało się zapisać zmian" };
+
+type Job = "cutting" | "failed";
+
+/** Cuts the chosen fragments. One that has not changed is used again. */
+async function cutClip(setId: string, source: MediaSource, { question, answer }: Choice, previous: Clip | null): Promise<Clip> {
+  const cut = async (range: { start: number; end: number }, old?: Fragment): Promise<Fragment> =>
+    old && old.start === range.start && old.end === range.end ? old : { ...range, file: await api.cut(setId, source.id, range.start, range.end) };
+  const first = await cut(question, previous?.question);
+  return { question: first, answer: answer ? await cut(answer, previous?.answer) : first, source: source.path };
+}
 
 const newQuestion = (previous?: Question): Question => ({
   id: randomCode(16), type: "photo", name: "", text: "", answer: "", points: previous?.points ?? 1, penalty: previous?.penalty ?? 0, photo: null, crop: INITIAL_CROP, clip: null,
@@ -25,6 +36,41 @@ export function Editor({ id, initial, onExit }: { id: string; initial: QuizSet; 
 
   const first = useRef(true);
   useEffect(() => { if (first.current) first.current = false; else autosave.schedule(set); }, [set, autosave]);
+
+  /** Fragments are cut in the background, one question at a time, so the next one can be edited meanwhile. */
+  const [jobs, setJobs] = useState<ReadonlyMap<string, Job>>(new Map());
+  const queue = useRef(Promise.resolve());
+  const cutting = [...jobs.values()].filter((job) => job === "cutting").length;
+  const setJob = (questionId: string, job: Job | null) => setJobs((all) => {
+    const next = new Map(all);
+    if (job) next.set(questionId, job); else next.delete(questionId);
+    return next;
+  });
+  const startCutting = (question: Question, source: MediaSource, choice: Choice) => {
+    const previous = question.clip?.source === source.path ? question.clip : null;
+    setJob(question.id, "cutting");
+    queue.current = queue.current.then(async () => {
+      try {
+        const clip = await cutClip(id, source, choice, previous);
+        change(question.id, { type: source.kind, photo: null, clip });
+        setJob(question.id, null);
+      } catch (error) {
+        console.error(error);
+        setJob(question.id, "failed");
+      }
+      await api.closeSource(source.id).catch(console.error);
+    });
+  };
+  // Read by the window before closing. Must stay below the effect that schedules saving.
+  useEffect(() => { document.documentElement.dataset.cutting = cutting ? "yes" : ""; }, [cutting]);
+
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (!leaving || cutting) return;
+    const failed = [...jobs].find(([questionId, job]) => job === "failed" && set.questions.some((q) => q.id === questionId));
+    if (failed) { setLeaving(false); setSelectedId(failed[0]); return; }
+    void autosave.flush().then((saved) => { if (saved) onExit(); else setLeaving(false); });
+  }, [leaving, cutting]);
 
   const { questions } = set;
   const index = Math.max(0, questions.findIndex((q) => q.id === selectedId));
@@ -52,9 +98,13 @@ export function Editor({ id, initial, onExit }: { id: string; initial: QuizSet; 
   return (
     <div className="editor">
       <header>
-        <button onClick={async () => { if (await autosave.flush()) onExit(); }}>Wróć do zestawów</button>
+        <button disabled={leaving} onClick={() => {
+          // Known failures were already shown; only new ones should stop the user from leaving.
+          setJobs((all) => new Map([...all].filter(([, job]) => job === "cutting")));
+          setLeaving(true);
+        }}>{leaving && cutting ? "Kończę wycinanie…" : "Wróć do zestawów"}</button>
         <input className="set-name" aria-label="Nazwa zestawu" value={set.name} maxLength={MAX_SET_NAME} onChange={(e) => setSet((s) => ({ ...s, name: e.target.value }))} />
-        <p role="status" className={status === "failed" ? "error" : "muted"}>{STATUS[status]}</p>
+        <p role="status" className={status === "failed" ? "error" : "muted"}>{cutting && status !== "failed" ? `Wycinanie fragmentów (${cutting})…` : STATUS[status]}</p>
         {status === "failed" && <button onClick={() => void autosave.flush()}>Spróbuj ponownie</button>}
       </header>
       <nav aria-label="Pytania">
@@ -64,14 +114,16 @@ export function Editor({ id, initial, onExit }: { id: string; initial: QuizSet; 
               <button className={q.id === selected.id ? "selected" : ""} aria-current={q.id === selected.id} onClick={() => setSelectedId(q.id)}>
                 <span>{i + 1}.</span>
                 <span className="title">{q.name.trim() || q.answer || q.text || "Nowe pytanie"}</span>
-                {!isReady(q) && <small>niedokończone</small>}
+                {jobs.has(q.id) ? <small className={jobs.get(q.id) === "failed" ? "error" : ""}>{jobs.get(q.id) === "failed" ? "nie udało się wyciąć" : "wycinanie…"}</small>
+                  : !isReady(q) && <small>niedokończone</small>}
               </button>
             </li>
           ))}
         </ol>
         <button className="primary" onClick={add}>Dodaj pytanie</button>
       </nav>
-      <QuestionForm key={selected.id} setId={id} question={selected} onChange={(patch) => change(selected.id, patch)} />
+      <QuestionForm key={selected.id} setId={id} question={selected} job={jobs.get(selected.id)} onChange={(patch) => change(selected.id, patch)}
+        onCut={(source, choice) => startCutting(selected, source, choice)} onMediaChosen={() => setJob(selected.id, null)} />
       <footer>
         <button disabled={index === 0} onClick={() => move(-1)}>Przesuń wyżej</button>
         <button disabled={index === questions.length - 1} onClick={() => move(1)}>Przesuń niżej</button>
@@ -82,7 +134,15 @@ export function Editor({ id, initial, onExit }: { id: string; initial: QuizSet; 
   );
 }
 
-function QuestionForm({ setId, question, onChange }: { setId: string; question: Question; onChange: (patch: Partial<Question>) => void }) {
+interface FormProps {
+  setId: string; question: Question; job: Job | undefined;
+  onChange: (patch: Partial<Question>) => void;
+  onCut: (source: MediaSource, choice: Choice) => void;
+  /** Another file replaces the one that could not be cut. */
+  onMediaChosen: () => void;
+}
+
+function QuestionForm({ setId, question, job, onChange, onCut, onMediaChosen }: FormProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
@@ -90,13 +150,15 @@ function QuestionForm({ setId, question, onChange }: { setId: string; question: 
   const input = useRef<HTMLInputElement>(null);
 
   const choose = async (file: File | undefined) => {
-    if (!file || busy) return;
-    if (/^(video|audio)\//.test(file.type)) return setError("Film lub dźwięk dodaj przyciskiem „Wybierz film lub dźwięk”.");
+    if (!file || busy || job === "cutting") return;
+    // Windows does not know the type of some films, so everything except pictures is tried as a film or a sound.
+    if (!file.type.startsWith("image/")) return openSource(async () => api.openSource(await pathOf(file)));
     setBusy(true);
     setError(null);
     try {
       const small = await shrinkPhoto(file).catch((cause) => { throw new Error("unreadable", { cause }); });
       onChange({ type: "photo", photo: await api.addPhoto(setId, small), crop: INITIAL_CROP, clip: null });
+      onMediaChosen();
     } catch (e) {
       console.error(e);
       setError((e as Error).message === "unreadable" ? "Nie można odczytać tego pliku. Wybierz zdjęcie JPG, PNG lub WebP." : "Nie udało się zapisać zdjęcia. Sprawdź, czy na dysku jest miejsce.");
@@ -112,21 +174,21 @@ function QuestionForm({ setId, question, onChange }: { setId: string; question: 
       const status = e instanceof ApiError ? e.status : 0;
       setError(status === 501 ? "Brakuje programu FFmpeg, który wycina fragmenty. Zainstaluj go i uruchom grę ponownie."
         : status === 404 ? "Nie znaleziono oryginalnego pliku. Mógł zostać przeniesiony albo usunięty. Obecne fragmenty nadal działają."
-        : "Nie można odczytać tego pliku. Wybierz film albo nagranie.");
+        : "Nie można odczytać tego pliku. Wybierz zdjęcie, film albo nagranie.");
     }
     setBusy(false);
   };
   const { clip } = question;
-  const missing = [!question.photo && !clip && "zdjęcie, film lub dźwięk", !question.text.trim() && "treść pytania", !question.answer.trim() && "odpowiedź"].filter(Boolean);
+  const missing = [!question.photo && !clip && job !== "cutting" && "zdjęcie, film lub dźwięk", !question.text.trim() && "treść pytania", !question.answer.trim() && "odpowiedź"].filter(Boolean);
   const src = question.photo && mediaUrl(setId, question.photo);
 
   return (
     <main className={dropping ? "dropping" : ""}
       onDragOver={(e) => { e.preventDefault(); setDropping(true); }} onDragLeave={() => setDropping(false)}
-      onDrop={(e) => { e.preventDefault(); setDropping(false); void choose(e.dataTransfer.files[0]); }}>
+      onDrop={(e) => { e.preventDefault(); setDropping(false); if (!source) void choose(e.dataTransfer.files[0]); }}>
       <section className="photo" aria-label="Zdjęcie, film lub dźwięk">
         <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ""; }} />
-        {src ? (
+        {job === "cutting" ? <p className="photo-empty cutting" role="status">Wycinanie fragmentów… Możesz już edytować następne pytanie.</p> : src ? (
           <>
             <CropBox src={src} crop={question.crop} onChange={(crop) => onChange({ crop })} onError={() => setError("Brakuje pliku zdjęcia. Wybierz je ponownie.")} />
             <div className="photo-buttons">
@@ -149,11 +211,13 @@ function QuestionForm({ setId, question, onChange }: { setId: string; question: 
           </>
         ) : (
           <>
-          <button className="photo-empty" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Wczytywanie zdjęcia…" : "Wybierz zdjęcie albo upuść je tutaj"}</button>
+          <button className="photo-empty" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Wczytywanie zdjęcia…" : "Wybierz zdjęcie albo upuść tutaj zdjęcie, film lub dźwięk"}</button>
           <button disabled={busy} onClick={() => openSource(api.chooseSource)}>Wybierz film lub dźwięk</button>
           </>
         )}
-        {error && <p className="error" role="alert">{error}</p>}
+        {(error || job === "failed") && (
+          <p className="error" role="alert">{error ?? "Nie udało się wyciąć fragmentów. Sprawdź, czy na dysku jest miejsce, i wybierz plik ponownie."}</p>
+        )}
       </section>
       <section className="fields" aria-label="Pytanie">
         <label className="field">Nazwa pytania (opcjonalna, tylko dla Ciebie)<input value={question.name} maxLength={MAX_QUESTION_NAME} onChange={(e) => onChange({ name: e.target.value })} /></label>
@@ -167,8 +231,8 @@ function QuestionForm({ setId, question, onChange }: { setId: string; question: 
         {src && <><h3>Gracze zobaczą</h3><Preview src={src} crop={question.crop} text={question.text} /></>}
       </section>
       {source && (
-        <ClipEditor key={source.id} setId={setId} source={source} initial={clip?.source === source.path ? clip : null} onClose={() => setSource(null)}
-          onSave={(saved) => { setSource(null); onChange({ type: source.kind, photo: null, clip: saved }); }} />
+        <ClipEditor key={source.id} source={source} initial={clip?.source === source.path ? clip : null} onClose={() => setSource(null)}
+          onSave={(choice) => { setSource(null); onCut(source, choice); }} />
       )}
     </main>
   );

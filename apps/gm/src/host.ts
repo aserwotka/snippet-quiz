@@ -27,7 +27,7 @@ export class Host {
   private retry: ReturnType<typeof setTimeout> | undefined;
 
   constructor(readonly prepared: Prepared) {
-    this.game = new Game(prepared.questions, { countdownSeconds: 3, lockoutSeconds: 5 });
+    this.game = new Game(prepared.questions, { countdownSeconds: 3, lockoutSeconds: 5, countdownAfterWrong: false });
   }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -143,7 +143,7 @@ export class Host {
   private publish() {
     clearTimeout(this.timer);
     this.game.tick();
-    if (this.game.phase === "countdown") {
+    if (this.game.countingDown) {
       this.timer = setTimeout(() => this.publish(), Math.max(0, this.game.countdownEndsAt - Date.now()));
     }
     const wanted = this.game.wantedMedia();

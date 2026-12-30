@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Clip } from "./Clip.tsx";
 import type { MediaKind, PlayerView } from "./protocol.ts";
+import { playBuzz } from "./volume.tsx";
 
 /** Whole seconds left, counted locally from the moment `ms` was received. */
 export function useSecondsLeft(ms: number, receivedAt: unknown): number {
@@ -27,6 +28,7 @@ const LOADING: Record<MediaKind, string> = { photo: "Pobieranie zdjęcia…", vi
  */
 export function Stage({ view, urls }: { view: PlayerView; urls: ReadonlyMap<string, string> }) {
   const seconds = useSecondsLeft(view.countdownMs, view);
+  useBuzzSound(view.answering);
   if (view.phase === "lobby") return <div className="stage"><p className="stage-note">Czekamy, aż Mistrz Gry rozpocznie grę</p></div>;
   if (view.phase === "summary") return <Summary view={view} />;
   if (view.phase === "countdown") return <div className="stage"><div className="countdown" key={seconds}>{seconds}</div></div>;
@@ -34,16 +36,37 @@ export function Stage({ view, urls }: { view: PlayerView; urls: ReadonlyMap<stri
   if (!shown) return null;
   const { id, kind } = shown.media;
   const url = urls.get(id);
+  const answering = view.phase === "answering" ? view.players.find((p) => p.id === view.answering) : undefined;
+  const covered = view.phase === "answering" || view.phase === "resuming";
   return (
-    <div className="stage">
+    <div className={covered ? "stage covered" : "stage"}>
       <h2 className="stage-question">{view.question?.text}</h2>
       {!url ? <p className="stage-note" role="status">{LOADING[kind]}</p>
         // The key restarts a fragment used both as the question and the answer.
-        : kind !== "photo" ? <Clip key={`${view.answer ? "answer" : "question"} ${id}`} kind={kind} url={url} playing={view.phase !== "answering"} replays={view.replays} />
+        : kind !== "photo" ? <Clip key={`${view.answer ? "answer" : "question"} ${id}`} kind={kind} url={url} playing={!covered && !view.paused} replays={view.replays} />
         : <img className="stage-media" src={url} alt={view.answer ? view.answer.text : "Fragment zdjęcia do odgadnięcia"} />}
       {view.answer && <p className="stage-answer">{view.answer.text}</p>}
+      {covered && (
+        <div className="stage-cover">
+          {view.phase === "resuming" ? <div className="countdown" key={seconds}>{seconds}</div> : answering && (
+            <div className="stage-floor" role="status">
+              <span className="avatar">{answering.avatar}</span>
+              {answering.id === view.you ? <strong>Odpowiadasz!</strong> : <p>Odpowiada: <strong>{answering.nick}</strong></p>}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
+}
+
+/** Plays a short sound when someone gets the floor, but not when the page is opened in the middle of an answer. */
+function useBuzzSound(answering: string | null) {
+  const previous = useRef(answering);
+  useEffect(() => {
+    if (answering && answering !== previous.current) playBuzz();
+    previous.current = answering;
+  }, [answering]);
 }
 
 export const byScore = <T extends { score: number }>(players: readonly T[]) => [...players].sort((a, b) => b.score - a.score);

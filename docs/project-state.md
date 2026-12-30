@@ -7,8 +7,9 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 ## Where we left off
 
 - First real game on 2026-12-29/30: the GM and 2 players over the internet, photo questions. Everything worked, except the editor slowing down while a selection was dragged; the cause (constant saving) is fixed.
-- Video and audio questions are built, and all automated tests pass. They need a deployment, because the player page and the protocol changed: an application and a player page from before and after 2026-12-30 do not work together.
-- Next: the user's remarks on films, then multiple choice questions.
+- Video and audio questions are deployed and the user is happy with them. Their remarks of 2026-12-30 are built and deployed: dropping films onto a question, recovering from player errors in the fragment editor, cutting in the background, separate coloured timelines, a cover and a sound when someone buzzes, stopping and restarting a film by the GM, an optional countdown after a wrong answer.
+- After every change of the protocol the player page must be deployed and the application rebuilt together.
+- Next: multiple choice questions.
 
 ## Overview
 
@@ -37,7 +38,8 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 - Sets are folders in `%USERPROFILE%\Snippet-Quiz`. Folder names have no spaces.
 - A question has a photo with a selected rectangle, or fragments of a film or a recording, and a text, an answer, points and a penalty, and optionally a name that only the GM sees in the list. Unfinished questions are kept but left out of the game; the GM is warned about them before playing.
 - A photo is copied into the set, reduced to 1920 px on the longer side with its proportions kept. The original file is only read.
-- For a film or a recording the GM chooses a question fragment and an answer fragment, or one for both, each up to 120 s. They are cut out, reduced to at most 720p and stored in the set. They can be changed later while the original file is in its place.
+- Files are chosen with a button or dropped onto the question.
+- For a film or a recording the GM chooses a question fragment and an answer fragment, or one for both, each up to 120 s. They are cut out in the background, so other questions can be edited meanwhile, reduced to at most 720p and stored in the set. They can be changed later while the original file is in its place.
 - Changes are saved automatically, also when the window is closed right after a change.
 - A set is exported to one ZIP file. An imported set is always added as a new one.
 - A removed set goes to the Windows recycle bin. Replaced photos and fragments stay in the set's folder but are not exported.
@@ -45,7 +47,7 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 ### Session
 - The GM starts a session from a set and gets a 5-character code and a link for the players.
 - In the lobby the GM sets the countdown (1-10 s, default 3) and the lockout after a wrong answer (0-60 s, default 5).
-- The countdown runs before every question.
+- The countdown runs before every question and, if the GM turns it on, also before continuing after a wrong answer. The question stays on the screen then, and the lockout is counted from the end of the countdown.
 - The GM sees a preview of the players' screen, the question, the full answer, the scores, and who has already downloaded the next question.
 - Once the game has started, the GM can correct scores by one point at a time. The GM can remove players in the lobby or after they disconnect.
 - Scores are not carried over between sessions.
@@ -62,10 +64,10 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 
 ### Voice questions
 1. A player buzzes with the "Zgłaszam się" button or the space bar. The first buzz to reach the GM wins.
-2. While a player is answering, everyone else's buzzer is greyed out. There is no queue.
-3. The GM marks the answer. A correct one scores and reveals the answer. A wrong one subtracts the penalty, if any, and locks out only that player for a while; the others can buzz immediately.
+2. A sound is played, and the question is dimmed under a large "Odpowiada: nick". Everyone else's buzzer is greyed out. There is no queue.
+3. The GM marks the answer. A correct one scores and reveals the answer. A wrong one subtracts the penalty, if any, and locks out only that player for a while; the others can buzz immediately (or after the optional countdown).
 4. The GM can reveal the answer at any time.
-5. A film or a sound starts by itself, stops while someone is answering and continues after a wrong answer. The GM can play it again. Everyone sets their own volume.
+5. A film or a sound starts by itself, stops while someone is answering and continues after a wrong answer. The GM can stop it, continue it and play it from the beginning. Everyone sets their own volume, also of the buzz signal.
 
 ## Agreed, not built yet
 

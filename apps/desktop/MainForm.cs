@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.VisualBasic.FileIO;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -65,12 +66,21 @@ internal sealed class MainForm : Form, IFileDialogs
 
         var core = _webView.CoreWebView2;
         new InterfaceServer(environment, new LibraryApi(library, _sources, this), root).Attach(core);
+        core.WebMessageReceived += OnMessage;
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = Debugger.IsAttached;
         // The window shows only our own interface.
         core.NavigationStarting += (_, args) => args.Cancel = !args.Uri.StartsWith(InterfaceServer.Origin, StringComparison.OrdinalIgnoreCase);
         core.NewWindowRequested += (_, args) => args.Handled = true;
         core.Navigate($"{InterfaceServer.Origin}index.html");
+    }
+
+    /// <summary>Tells the interface where a dropped file is: a web page cannot know it, and FFmpeg needs the original.</summary>
+    private void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
+    {
+        if (!args.Source.StartsWith(InterfaceServer.Origin, StringComparison.OrdinalIgnoreCase)) return;
+        var path = args.AdditionalObjects.OfType<CoreWebView2File>().FirstOrDefault()?.Path ?? "";
+        _webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { request = args.TryGetWebMessageAsString(), path }));
     }
 
     protected override async void OnFormClosing(FormClosingEventArgs e)
@@ -85,7 +95,8 @@ internal sealed class MainForm : Form, IFileDialogs
         try
         {
             if (await ReadStateAsync("session") == "open" && !Confirm("Zamknąć grę? Trwająca sesja zostanie zakończona.")) return;
-            for (var i = 0; i < 50 && await ReadStateAsync("unsaved") == "yes"; i++) await Task.Delay(100);
+            for (var i = 0; i < 50 && (await ReadStateAsync("unsaved") == "yes" || await ReadStateAsync("cutting") == "yes"); i++) await Task.Delay(100);
+            if (await ReadStateAsync("cutting") == "yes" && !Confirm("Trwa wycinanie fragmentów filmu. Zamknąć i z nich zrezygnować?")) return;
             if (await ReadStateAsync("unsaved") != "" && !Confirm("Ostatnie zmiany nie zostały zapisane. Zamknąć mimo to?")) return;
             _mayClose = true;
         }

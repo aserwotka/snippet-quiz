@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import {
-  AVATARS, MAX_NICK_LENGTH, PLAYER_KEY_LENGTH, ROOM_CODE_LENGTH, Stage, byScore, normalizeCode, useSecondsLeft, type PlayerView,
+  AVATARS, MAX_NICK_LENGTH, PLAYER_KEY_LENGTH, ROOM_CODE_LENGTH, Stage, VolumeSlider, byScore, normalizeCode, useSecondsLeft, type PlayerView,
 } from "@snippet-quiz/shared";
 import { Session, savedKey, type Problem } from "./session.ts";
 
@@ -105,6 +105,7 @@ function GameScreen({ view, urls, playerKey, online }: { view: PlayerView; urls:
           ? <button className="primary" onClick={() => session.leave()}>Wróć na stronę główną</button>
           : (
             <div className="leave">
+              <VolumeSlider />
               <p className="muted">Twój klucz gracza: <b>{playerKey}</b>. Zapisz go, żeby wrócić do gry na innym urządzeniu.</p>
               <button onClick={() => session.leave()}>Wyjdź z gry</button>
             </div>

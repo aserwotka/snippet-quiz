@@ -52,7 +52,7 @@ dialog form { margin-top: 1rem; min-width: 20rem; }
 .answer strong { color: var(--accent); font-size: 1.2rem; }
 .settings { display: flex; flex-wrap: wrap; gap: 1rem 2rem; }
 .settings label { display: flex; align-items: center; gap: .75rem; }
-.settings input { width: 5rem; }
+.settings input[type=number] { width: 5rem; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; min-height: 3.5rem; }
 .controls button { font-size: 1.1rem; padding: .75rem 1.5rem; }
 .floor { font-size: 1.2rem; }
@@ -70,14 +70,23 @@ dialog.wide h2 { font-size: 1.15rem; overflow-wrap: anywhere; }
 .converting { margin-top: 1rem; display: grid; gap: .75rem; }
 .converting progress { width: 100%; accent-color: var(--accent); }
 .clip-editor { margin-top: 1rem; display: grid; gap: .9rem; }
-.clip-editor video { width: 100%; height: 44vh; background: #000; border-radius: 8px; }
+.clip-editor video { width: 100%; height: clamp(9rem, 100vh - 35rem, 44vh); background: #000; border-radius: 8px; }
 .clip-editor video.audio { display: none; }
 .clip-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
-.clip-seek { flex: 1; min-width: 12rem; }
+.clip-seek { flex: 1; min-width: 12rem; display: grid; gap: .25rem; }
+.question, .answer { --mark: var(--accent); }
+.answer { --mark: #5cc8ff; }
+.clip-marks { position: relative; height: 6px; margin: 0 8px; background: var(--bg); border-radius: 3px; overflow: hidden; }
+.clip-marks span { position: absolute; top: 0; bottom: 0; min-width: 3px; background: var(--mark); opacity: .85; }
+.fragment-row { display: grid; gap: .5rem; padding-left: .75rem; border-left: 4px solid var(--mark); }
+.fragment-times { margin-right: auto; font-variant-numeric: tabular-nums; }
+.fragment-row h3 { font-size: 1rem; color: var(--mark); }
+.photo-empty.cutting { display: grid; place-items: center; border-radius: 8px; color: var(--muted); }
+.preview-title { display: flex; justify-content: space-between; align-items: center; }
 .clip-time { font-variant-numeric: tabular-nums; }
-.timeline { position: relative; height: 3rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; margin: 0 .5rem; cursor: pointer; touch-action: none; user-select: none; }
-.timeline .fragment { position: absolute; top: 0; bottom: 0; background: rgb(255 197 61 / .35); cursor: move; }
-.timeline .handle { position: absolute; top: -3px; bottom: -3px; width: 14px; margin-left: -7px; background: var(--accent); border-radius: 5px; cursor: ew-resize; }
+.timeline { position: relative; height: 2.4rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; margin: 0 .5rem; cursor: pointer; touch-action: none; user-select: none; }
+.timeline .fragment { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--mark) 35%, transparent); cursor: move; }
+.timeline .handle { position: absolute; top: -3px; bottom: -3px; width: 14px; margin-left: -7px; background: var(--mark); border-radius: 5px; cursor: ew-resize; }
 .timeline .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); pointer-events: none; }
 .timeline-labels { display: flex; justify-content: space-between; margin: .2rem .5rem 0; font-size: .85rem; }
 .clip-preview { width: 100%; display: grid; gap: .4rem; }

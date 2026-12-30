@@ -28,16 +28,19 @@ try {
     server.on("exit", () => failed(new Error(`The server did not start\n${log}`)));
   });
   browser = await chromium.launch({ channel: "msedge" });
-  const gm = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  const gm = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   gm.setDefaultTimeout(15_000);
   gm.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   gm.on("pageerror", (e) => errors.push(e.message));
   const button = (name, within = gm) => within.getByRole("button", { name, exact: true });
-  const dialog = gm.getByRole("dialog"), start = gm.getByLabel("Początek fragmentu"), end = gm.getByLabel("Koniec fragmentu");
-  const range = async () => [Number(await start.getAttribute("aria-valuenow")), Number(await end.getAttribute("aria-valuenow"))];
-  const near = async (expected, text) => { const r = await range(); assert.ok(r.every((v, i) => Math.abs(v - expected[i]) < 0.15), `${text}: ${r}`); };
+  const dialog = gm.getByRole("dialog"), question = gm.locator(".fragment-row.question"), answer = gm.locator(".fragment-row.answer");
+  const start = (row) => row.getByLabel("Początek fragmentu"), end = (row) => row.getByLabel("Koniec fragmentu");
+  const near = async (row, expected, text) => { const r = await Promise.all([start(row), end(row)].map(async (h) => Number(await h.getAttribute("aria-valuenow")))); assert.ok(r.every((v, i) => Math.abs(v - expected[i]) < 0.15), `${text}: ${r}`); };
   const seek = (seconds) => gm.getByLabel("Pozycja w pliku").fill(String(seconds));
-  const saved = () => gm.getByText("Zapisano").waitFor();
+  const saved = async () => {
+    await gm.waitForFunction(() => !document.documentElement.dataset.cutting && !document.documentElement.dataset.unsaved);
+    await gm.getByText("Zapisano").waitFor();
+  };
   const library = () => gm.evaluate(async () => (await (await fetch("/api/sets/Filmy")).json()).questions);
   step("server is up");
 
@@ -48,34 +51,58 @@ try {
   choose("Film testowy.mp4");
   await button("Wybierz film lub dźwięk").click();
   await gm.waitForFunction(() => document.querySelector("dialog video")?.readyState >= 2);
-  await near([0, 10], "initial fragment");
+  await near(question, [0, 10], "initial fragment");
   await seek(40);
-  await button("Początek tutaj").click();
-  await near([40, 50], "the start past the end keeps the length");
+  await button("Początek tutaj", question).click();
+  await near(question, [40, 50], "the start past the end keeps the length");
   await seek(45);
-  await button("Koniec tutaj").click();
-  await near([40, 45], "end");
+  await button("Koniec tutaj", question).click();
+  await near(question, [40, 45], "end");
 
   // The visible part is 15 s long around the fragment: 35-50 s.
-  const bar = await gm.locator(".timeline").boundingBox();
+  const bar = await question.locator(".timeline").boundingBox();
   const at = (seconds) => [bar.x + ((seconds - 35) / 15) * bar.width, bar.y + bar.height / 2];
   await gm.mouse.move(...at(45));
   await gm.mouse.down();
   await gm.mouse.move(...at(43), { steps: 8 });
   await gm.mouse.up();
-  await near([40, 43], "dragging the end");
-  await start.press("ArrowRight");
-  await near([40.1, 43], "keyboard");
-  await button("Odtwórz fragment").click();
+  await near(question, [40, 43], "dragging the end");
+  await start(question).press("ArrowRight");
+  await near(question, [40.1, 43], "keyboard");
+  await button("Odtwórz fragment", question).click();
   await gm.waitForFunction(() => { const v = document.querySelector("dialog video"); return v.paused && v.currentTime > 42.9; });
   assert.ok((await gm.locator("dialog video").evaluate((v) => v.currentTime)) < 43.3, "playing stops at the end of the fragment");
 
+  // Dragging must not flood the player with seeks.
+  const slider = await gm.getByLabel("Pozycja w pliku").boundingBox();
+  const seeks = await gm.evaluateHandle(() => { const c = { asked: 0, aborted: 0 }, v = document.querySelector("dialog video"); v.addEventListener("seeking", () => c.asked++); return c; });
+  await gm.mouse.move(slider.x + 10, slider.y + slider.height / 2);
+  await gm.mouse.down();
+  for (let i = 1; i <= 300; i++) await gm.mouse.move(slider.x + 10 + (slider.width - 20) * Math.abs(Math.sin(i / 40)), slider.y + slider.height / 2);
+  await gm.mouse.up();
+  await gm.waitForFunction(() => { const v = document.querySelector("dialog video"), s = document.querySelector(".clip-seek input"); return !v.seeking && Math.abs(v.currentTime - Number(s.value)) < 0.1; });
+  console.log(`       300 moves of the mouse, ${(await seeks.jsonValue()).asked} seeks; the film stops where the mouse did`);
+
+  // A broken read: the editor stays open, at the same place and with the same fragment.
+  await seek(30);
+  await gm.waitForFunction(() => { const v = document.querySelector("dialog video"); return !v.seeking && Math.abs(v.currentTime - 30) < 0.1; });
+  await gm.evaluate(() => {
+    const v = document.querySelector("dialog video"), src = v.src;
+    window.failures = 0;
+    v.addEventListener("error", () => { window.failures++; v.src = src; }, { once: true });
+    v.src = URL.createObjectURL(new Blob(["damaged"]));
+  });
+  await gm.waitForFunction(() => { const v = document.querySelector("dialog video"); return window.failures === 1 && v?.readyState >= 2 && !v.error && Math.abs(v.currentTime - 30) < 0.1; });
+  await near(question, [40.1, 43], "the fragment survives an error of the player");
+  step("the editor recovers from an error of the player");
+
   await gm.getByLabel("Odpowiedź to ten sam fragment").uncheck();
   await seek(43);
-  await button("Początek tutaj").click();
+  await button("Początek tutaj", answer).click();
   await seek(47);
-  await button("Koniec tutaj").click();
-  await near([43, 47], "answer fragment");
+  await button("Koniec tutaj", answer).click();
+  await near(answer, [43, 47], "answer fragment");
+  assert.ok(await dialog.evaluate((d) => d.scrollHeight <= d.clientHeight), "the dialog fits in the window");
   await gm.screenshot({ path: "e2e/output/clip-editor.png" });
   await button("Zapisz fragmenty").click();
   await dialog.waitFor({ state: "detached" });
@@ -84,6 +111,7 @@ try {
   assert.ok(Math.abs(lengths[0] - 2.9) < 0.15 && Math.abs(lengths[1] - 4) < 0.15, `lengths: ${lengths}`);
   await gm.getByLabel("Treść pytania").fill("Co to za film?");
   await gm.getByLabel("Odpowiedź", { exact: true }).fill("Testowy");
+  assert.ok(await gm.locator(".clip-marks span").count() === 0);
   await saved();
   await gm.screenshot({ path: "e2e/output/clip-question.png" });
   step("fragments of a film chosen and cut");
@@ -91,8 +119,8 @@ try {
   const before = (await library())[0].clip;
   await button("Zmień fragmenty").click();
   await gm.waitForFunction(() => document.querySelector("dialog video")?.readyState >= 2);
-  await near([40.1, 43], "the previous fragment is restored");
-  await end.press("Shift+ArrowRight");
+  await near(question, [40.1, 43], "the previous fragment is restored");
+  await end(question).press("Shift+ArrowRight");
   await button("Zapisz fragmenty").click();
   await dialog.waitFor({ state: "detached" });
   await saved();
@@ -105,8 +133,36 @@ try {
   choose("film.mkv");
   await button("Wybierz film lub dźwięk").click();
   await gm.waitForFunction(() => document.querySelector("dialog video")?.readyState >= 2);
+  // Slowed down, to see that other questions can be edited meanwhile.
+  await gm.route("**/clips", async (route) => { await new Promise((done) => setTimeout(done, 1500)); await route.continue(); });
   await button("Zapisz fragmenty").click();
   await dialog.waitFor({ state: "detached" });
+  await gm.locator("nav li").nth(1).getByText("wycinanie…").waitFor();
+  await gm.locator("nav li button").first().click();
+  await gm.getByLabel("Nazwa pytania").fill("Zmienione podczas wycinania");
+  assert.equal((await library())[1]?.clip ?? null, null, "still cutting");
+  await gm.screenshot({ path: "e2e/output/background-cutting.png" });
+  await saved();
+  assert.equal((await library())[0].name, "Zmienione podczas wycinania");
+  assert.ok((await library())[1].clip);
+  await gm.locator("nav li button").nth(1).click();
+  // Leaving the editor waits for the fragments.
+  await button("Zmień fragmenty").click();
+  await gm.waitForFunction(() => document.querySelector("dialog video")?.readyState >= 2);
+  await end(question).press("ArrowLeft");
+  await button("Zapisz fragmenty").click();
+  await button("Wróć do zestawów").click();
+  await button("Kończę wycinanie…").waitFor();
+  await button("Edytuj").click();
+  await gm.unroute("**/clips");
+  await gm.locator("nav li button").nth(1).click();
+  assert.ok(Math.abs((await durations())[0] - 9.9) < 0.1, "the change made just before leaving is kept");
+  await button("Zmień fragmenty").click();
+  await gm.waitForFunction(() => document.querySelector("dialog video")?.readyState >= 2);
+  await end(question).press("ArrowRight");
+  await button("Zapisz fragmenty").click();
+  await saved();
+  step("fragments are cut in the background");
   assert.ok(Math.abs((await durations())[0] - 10) < 0.2);
   step("a format unknown to browsers is converted");
 
@@ -126,6 +182,20 @@ try {
   assert.deepEqual(errors, []);
 
   await button("Dodaj pytanie").click();
+  await gm.evaluate((path) => {
+    const listeners = new Set();
+    window.chrome = { ...window.chrome, webview: {
+      addEventListener: (_, l) => listeners.add(l), removeEventListener: (_, l) => listeners.delete(l),
+      postMessageWithAdditionalObjects: (request) => setTimeout(() => listeners.forEach((l) => l({ data: { request, path } }))),
+    } };
+    const data = new DataTransfer();
+    data.items.add(new File(["x"], "piosenka.mp3", { type: "audio/mpeg" }));
+    document.querySelector(".editor main").dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+  }, resolve(WORK, "piosenka.mp3"));
+  await dialog.getByText("piosenka.mp3").waitFor();
+  await button("Anuluj").click();
+  step("a recording can be dropped");
+
   writeFileSync(resolve(WORK, "tekst.mp4"), "not a film");
   choose("tekst.mp4");
   await button("Wybierz film lub dźwięk").click();

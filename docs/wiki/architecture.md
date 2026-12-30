@@ -22,7 +22,8 @@ apps/desktop (C#, WebView2)
 | `packages/shared/src/crypto.ts` | AES-GCM encryption of media |
 | `packages/shared/src/Stage.tsx` | The players' main screen, also rendered as the GM's preview |
 | `apps/gm/src/host.ts` | `Host`: connects `Game` with the network; sends views and media |
-| `packages/shared/src/Clip.tsx` | Playing a film or a sound under the game's control; volume |
+| `packages/shared/src/Clip.tsx` | Playing a film or a sound under the game's control |
+| `packages/shared/src/volume.tsx` | One volume for everything; the generated buzz signal |
 | `apps/gm/src/ClipEditor.tsx` | Choosing fragments of a film or a recording |
 | `apps/gm/src/questions.ts` | Reducing photos, cutting fragments, turning a set into a game |
 | `apps/gm/src/Home.tsx`, `Editor.tsx`, `CropBox.tsx` | List of sets, editor, selecting a fragment |
@@ -50,9 +51,9 @@ apps/desktop (C#, WebView2)
 
 ### Films and recordings
 
-1. The GM chooses a file in a Windows dialog. `MediaSources` checks it with `ffprobe` and gives it an id; the interface plays it from `/api/source/<id>/media` with Range requests.
+1. The GM chooses a file in a Windows dialog or drops it. A page does not know the path of a dropped file, so `dropped.ts` passes the file object to `MainForm`, which answers with the path. `MediaSources` checks it with `ffprobe` and gives it an id; the interface plays it from `/api/source/<id>/media` with Range requests.
 2. A format browsers cannot play is first converted to a temporary copy, used only for choosing. The picture is copied without conversion when possible.
-3. Fragments are cut from the original file to H.264/AAC (MP4, or M4A for sound), without metadata, because a title would give the answer away.
+3. `Editor` queues the cutting and runs one job at a time. Leaving the editor waits for the queue, and so does closing the window (`data-cutting` on the root element). Fragments are cut from the original file to H.264/AAC (MP4, or M4A for sound), without metadata, because a title would give the answer away.
 4. The path of the original is kept in the set so that fragments can be changed. It is removed from exported and imported sets.
 
 ## State and views
@@ -63,7 +64,7 @@ After every change `Host.publish()` sends each player `Game.viewFor(playerId)`, 
 
 Durations are sent as remaining milliseconds, never as timestamps, because clocks differ between computers.
 
-Phases: `lobby → countdown → question ⇄ answering → reveal → countdown … → summary`.
+Phases: `lobby → countdown → question ⇄ answering → reveal → countdown … → summary`. With the countdown after a wrong answer turned on: `answering → resuming → question`.
 
 ## Connecting
 

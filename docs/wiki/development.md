@@ -35,6 +35,7 @@ The GM's interface connects to `VITE_SIGNALING_URL`, set at build time; the defa
 - **Effects returning a value.** In new Edge versions `scrollIntoView` returns a value; an effect written as `() => element.scrollIntoView()` passes it to React as a cleanup function and the page crashes. Use braces.
 - **Saving while dragging.** `Autosave` must never start the next save right after the previous one: it once saved 50 times a second while the mouse moved. A test guards this.
 - **Stopped FFmpeg.** Windows keeps its output file locked for a moment, so erasing is repeated.
+- **Seeking while dragging.** Setting `currentTime` on every mouse move interrupts hundreds of reads, and a media element can fail for a moment. `ClipEditor` starts the next seek only after the previous one and loads the film again after an error. The user sometimes saw such an error on 2026-12-30; it could not be reproduced, so the cause is not certain, and the message now shows its code.
 - **Closing the window.** WinForms reports `UserClosing` only for the X button; other programs cause `TaskManagerClosing`. `MainForm` waits for unsaved changes in both cases.
 - **Blob bodies.** WebView2 may not pass a `Blob` request body to the application, so `api.ts` sends an `ArrayBuffer`.
 - **Tests and the user's sets.** `SNIPPET_QUIZ_LIBRARY` points the application to another folder. Automated tests must always set it. They leave their folders in `e2e/output` and in the build output, both ignored by git. `e2e:desktop` also leaves a removed set in the Windows recycle bin.

@@ -89,6 +89,11 @@ try {
     page.setDefaultTimeout(15_000);
     page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
     page.on("console", (m) => m.type() === "error" && errors.push(`${name}: ${m.text()}`));
+    await page.addInitScript(() => {
+      window.tones = 0;
+      const start = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (...args) { window.tones++; return start.apply(this, args); };
+    });
     if (name === "gm") await serveLibrary(page);
     await page.goto(url);
     return page;
@@ -133,7 +138,7 @@ try {
   step("everyone has the media for the first question");
   await gm.screenshot({ path: `${OUTPUT}/gm-lobby.png` });
   assert.equal(await gm.locator("aside output, aside button[aria-label^=Dodaj]").count(), 0, "no scores in the lobby");
-  const countdown = gm.getByLabel("Odliczanie");
+  const countdown = gm.locator(".settings select");
   assert.deepEqual(await countdown.locator("option").allTextContents(), Array.from({ length: 10 }, (_, i) => `od ${i + 1}`));
   assert.equal(await countdown.inputValue(), "3");
   await countdown.selectOption("2");
@@ -154,6 +159,11 @@ try {
   assert.equal(labels.filter((l) => l === "Odpowiadasz!").length, 1);
   assert.equal(labels.filter((l) => l.startsWith("Odpowiada Gracz")).length, 7);
   for (const p of players) assert.ok(await p.locator(".buzzer").isDisabled());
+  const covers = await Promise.all([...players, gm].map((p) => p.locator(".stage-floor").textContent()));
+  assert.equal(covers.filter((c) => c.includes("Odpowiadasz!")).length, 1);
+  assert.equal(covers.filter((c) => /Odpowiada: Gracz \d/.test(c)).length, 8, "everyone else sees who is answering");
+  for (const p of [...players, gm]) assert.equal(await p.evaluate(() => window.tones), 2, "one signal of two tones");
+  await players[(labels.indexOf("Odpowiadasz!") + 1) % 8].screenshot({ path: `${OUTPUT}/player-floor.png` });
   const first = labels.indexOf("Odpowiadasz!");
   await gm.getByRole("button", { name: "Dodaj punkt: Gracz 1" }).click();
   assert.equal(await gm.getByLabel("Punkty: Gracz 1", { exact: true }).textContent(), "1");
@@ -179,6 +189,7 @@ try {
   await button(page, "Wróć do gry").click();
   await page.getByText("Latarnia morska").waitFor();
   await media(page);
+  assert.equal(await page.evaluate(() => window.tones), 0, "no signal after returning");
   assert.equal(await page.locator(".players .you strong").textContent(), "3");
   step("a player returned after a refresh with the same score");
 
@@ -194,7 +205,7 @@ try {
 
   await button(gm, "Następne pytanie").click();
   await gm.locator(".stage-media").waitFor();
-  assert.equal(await button(gm, "Odtwórz ponownie").count(), 0, "a photo cannot be replayed");
+  assert.equal(await button(gm, "Od początku").count(), 0, "a photo cannot be replayed");
   await button(gm, "Pokaż odpowiedź").click();
   await button(gm, "Następne pytanie").click();
 
@@ -202,15 +213,24 @@ try {
   const film = (p) => p.locator("video").evaluate((v) => ({ time: v.currentTime, duration: v.duration, paused: v.paused, ended: v.ended, volume: v.volume }));
   await Promise.all(films.map((p) => p.waitForFunction(() => document.querySelector("video")?.currentTime > 0.3)));
   for (const p of films) assert.ok(Math.abs((await film(p)).duration - 3) < 0.2);
+  const allPaused = () => Promise.all(films.map((p) => p.waitForFunction(() => document.querySelector("video").paused)));
+  const allPlaying = (from) => Promise.all(films.map((p) => p.waitForFunction((time) => { const v = document.querySelector("video"); return !v.paused && v.currentTime > time; }, from)));
+  await button(gm, "Zatrzymaj").click();
+  await allPaused();
+  const pausedAt = await film(players[3]);
+  assert.ok(!pausedAt.ended);
+  await gm.screenshot({ path: `${OUTPUT}/gm-film.png` });
+  await button(gm, "Wznów").click();
+  await allPlaying(pausedAt.time);
   await players[0].locator(".buzzer:enabled").click();
-  await Promise.all(films.map((p) => p.waitForFunction(() => document.querySelector("video").paused)));
+  await allPaused();
   const stopped = await film(players[3]);
   assert.ok(!stopped.ended && stopped.time < 2.9, "the film stops while someone is answering");
   await players[3].screenshot({ path: `${OUTPUT}/player-film.png` });
   await button(gm, "Błędna").click();
   await Promise.all(films.map((p) => p.waitForFunction((from) => document.querySelector("video").currentTime > from, stopped.time)));
   await Promise.all(films.map((p) => p.waitForFunction(() => document.querySelector("video").ended)));
-  await button(gm, "Odtwórz ponownie").click();
+  await button(gm, "Od początku").click();
   await Promise.all(films.map((p) => p.waitForFunction(() => { const v = document.querySelector("video"); return !v.paused && v.currentTime < 2.5; })));
   await players[1].getByLabel("Głośność").fill("0.2");
   await button(gm, "Pokaż odpowiedź").click();
@@ -236,6 +256,9 @@ try {
   const nextCode = await gm.locator(".room-code").textContent();
   assert.notEqual(nextCode, code);
   await gm.waitForFunction(() => !document.querySelector("header .error"));
+  await gm.getByLabel("Odliczanie także po błędnej odpowiedzi").check();
+  await gm.locator(".settings select").selectOption("1");
+  await gm.screenshot({ path: `${OUTPUT}/gm-settings.png` });
   for (const [i, p] of players.slice(0, 2).entries()) {
     if (i === 1) await button(p, "Wróć na stronę główną").click();
     await p.locator("[name=code]").fill(nextCode);
@@ -247,6 +270,17 @@ try {
   await players[0].locator("[name=code]").fill(nextCode);
   await button(players[0], "Wróć do gry").click();
   await gm.locator("aside li.away").waitFor({ state: "detached" });
+  await gm.waitForFunction(() => [...document.querySelectorAll("aside small")].every((s) => s.textContent === "gotowy"));
+  await button(gm, "Start").click();
+  await players[0].locator(".buzzer:enabled").click();
+  await button(gm, "Błędna").click();
+  await players[1].locator(".stage.covered .countdown").waitFor();
+  assert.ok(await players[1].locator(".buzzer").isDisabled(), "nobody can buzz during the countdown");
+  assert.ok(await players[1].getByText("Co to za budowla?").isVisible(), "the question stays on the screen");
+  await players[1].screenshot({ path: `${OUTPUT}/player-resuming.png` });
+  await players[1].locator(".buzzer:enabled").click();
+  await gm.locator(".floor", { hasText: "Gracz 2" }).waitFor();
+  step("optional countdown after a wrong answer");
   await button(gm, "Zakończ sesję").click();
   await gm.screenshot({ path: `${OUTPUT}/gm-end.png` });
   await button(gm, "Zakończ").click();

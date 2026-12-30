@@ -1,5 +1,5 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { MAX_PLAYERS, Stage, byScore, useSecondsLeft, type Player } from "@snippet-quiz/shared";
+import { MAX_PLAYERS, Stage, VolumeSlider, byScore, useSecondsLeft, type Player } from "@snippet-quiz/shared";
 import { Confirm } from "./Dialog.tsx";
 import { Host, SIGNALING_URL } from "./host.ts";
 
@@ -20,7 +20,7 @@ export function SessionScreen({ host, onExit }: { host: Host; onExit: () => void
       </header>
       <main>
         <section className="preview" aria-label="Podgląd ekranu graczy">
-          <h2>Gracze widzą teraz</h2>
+          <div className="preview-title"><h2>Gracze widzą teraz</h2><VolumeSlider /></div>
           <div className="screen"><Stage view={view} urls={host.prepared.urls} /></div>
         </section>
         {game.phase === "lobby" ? <LobbySettings host={host} /> : game.phase !== "summary" && (
@@ -82,6 +82,10 @@ function LobbySettings({ host }: { host: Host }) {
         <input type="number" min={0} max={60} value={settings.lockoutSeconds}
           onChange={(e) => host.act(() => { settings.lockoutSeconds = Math.min(60, Math.max(0, Math.round(Number(e.target.value)))); })} />
       </label>
+      <label>
+        <input type="checkbox" checked={settings.countdownAfterWrong} onChange={(e) => host.act(() => { settings.countdownAfterWrong = e.target.checked; })} />
+        Odliczanie także po błędnej odpowiedzi
+      </label>
       {host.failedConnections > 0 && (
         <p className="error">Nieudane próby połączenia: {host.failedConnections}. Poproś te osoby o wyłączenie VPN albo użycie Chrome lub Edge.</p>
       )}
@@ -100,7 +104,7 @@ function Controls({ host, answering }: { host: Host; answering: Player | undefin
   return (
     <section className="controls" aria-label="Sterowanie">
       {game.phase === "lobby" && <button className="primary" disabled={!game.players.some((p) => p.connected)} onClick={() => host.act((g) => g.start())}>Start</button>}
-      {game.phase === "countdown" && <p className="muted">Odliczanie…</p>}
+      {game.countingDown && <p className="muted">Odliczanie…</p>}
       {game.phase === "question" && <p>Czekamy na zgłoszenie</p>}
       {answering && (
         <>
@@ -109,8 +113,13 @@ function Controls({ host, answering }: { host: Host; answering: Player | undefin
           <button className="bad" onClick={() => host.act((g) => g.judge(false))}>Błędna</button>
         </>
       )}
-      {game.playing && <button onClick={() => host.act((g) => g.replay())}>Odtwórz ponownie</button>}
-      {(game.phase === "question" || game.phase === "answering") && <button onClick={() => host.act((g) => g.reveal())}>Pokaż odpowiedź</button>}
+      {game.playing && (
+        <>
+          <button onClick={() => host.act((g) => g.togglePause())}>{game.paused ? "Wznów" : "Zatrzymaj"}</button>
+          <button onClick={() => host.act((g) => g.replay())}>Od początku</button>
+        </>
+      )}
+      {(game.phase === "question" || game.phase === "answering" || game.phase === "resuming") && <button onClick={() => host.act((g) => g.reveal())}>Pokaż odpowiedź</button>}
       {game.phase === "reveal" && <button className="primary" onClick={() => host.act((g) => g.next())}>{last ? "Zakończ grę" : "Następne pytanie"}</button>}
       {waitingNote}
     </section>

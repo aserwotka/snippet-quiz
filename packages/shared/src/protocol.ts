@@ -2,7 +2,7 @@ export const MAX_PLAYERS = 8;
 export const MAX_NICK_LENGTH = 16;
 export const AVATARS = ["🦊", "🐼", "🐸", "🦁", "🐙", "🦉", "🐧", "🐲", "🦄", "🐝", "🐢", "🦖"] as const;
 
-export type Phase = "lobby" | "countdown" | "question" | "answering" | "reveal" | "summary";
+export type Phase = "lobby" | "countdown" | "question" | "answering" | "resuming" | "reveal" | "summary";
 
 /** A media item as announced to players. The key is only present once the item may be shown. */
 export interface MediaRef { id: string; key: string; kind: MediaKind }
@@ -25,6 +25,8 @@ export interface PlayerView {
   answer: { text: string; media: MediaRef } | null;
   /** Grows when the Game Master plays the current film or sound again. */
   replays: number;
+  /** The Game Master stopped the film or sound. */
+  paused: boolean;
 }
 
 export type JoinError = "full" | "nick_taken" | "bad_nick" | "unknown_key";

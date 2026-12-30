@@ -121,10 +121,16 @@ try {
   await button(gm, "Edytuj").click();
   await button(gm, "Wybierz film lub dźwięk").click();
   await dialog("Wybierz film lub dźwięk", `${WORK}\\film.mp4`);
+  await gm.getByRole("dialog").getByText("film.mp4").waitFor();
+  await button(gm, "Anuluj").click();
+  // The same film again, dropped as from the Explorer.
+  const target = await gm.locator(".photo-empty").boundingBox(), devtools = await gm.context().newCDPSession(gm);
+  for (const type of ["dragEnter", "dragOver", "drop"])
+    await devtools.send("Input.dispatchDragEvent", { type, x: target.x + 50, y: target.y + 50, data: { items: [], files: [`${WORK}\\film.mp4`], dragOperationsMask: 1 } });
   await gm.waitForFunction(() => document.querySelector("dialog video")?.readyState >= 2);
   await gm.getByLabel("Pozycja w pliku").fill("40");
   await gm.waitForFunction(() => { const v = document.querySelector("dialog video"); return !v.seeking && v.currentTime === 40 && v.readyState >= 2; });
-  await button(gm, "Początek tutaj").click();
+  await button(gm, "Początek tutaj").first().click();
   await button(gm, "Zapisz fragmenty").click();
   await gm.waitForFunction(() => Math.abs(document.querySelector(".clip-preview video")?.duration - 10) < 0.2);
   await button(gm, "Wróć do zestawów").click();
@@ -164,7 +170,7 @@ try {
   assert.ok(Math.abs(width / height - (0.12 * 1920) / (0.16 * 1280)) < 0.05, `only the selected fragment is sent: ${width}x${height}`);
   await player.screenshot({ path: "e2e/output/player-own-question.png" });
   await player.locator(".buzzer:enabled").click();
-  await player.getByText("Odpowiadasz!").waitFor();
+  await player.locator(".stage-floor", { hasText: "Odpowiadasz!" }).waitFor();
   step("played with the window minimised");
 
   assert.ok(readFileSync(`${WORK}/original.png`).equals(photo), "the original photo is untouched");

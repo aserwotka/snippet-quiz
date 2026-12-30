@@ -14,7 +14,7 @@ const toQuestion = () => { time += 3000; game.tick(); };
 
 beforeEach(() => {
   time = 1000;
-  game = new Game([question(1), question(2)], { countdownSeconds: 3, lockoutSeconds: 5 }, () => time);
+  game = new Game([question(1), question(2)], { countdownSeconds: 3, lockoutSeconds: 5, countdownAfterWrong: false }, () => time);
   ann = game.join({ nick: "Ann" }) as Player;
   bob = game.join({ nick: "Bob" }) as Player;
 });
@@ -54,6 +54,39 @@ describe("a voice question", () => {
     expect(game.viewFor(ann.id).replays).toBe(1);
     game.next();
     expect(game.viewFor(ann.id).replays).toBe(0);
+  });
+  it("can be stopped by the Game Master and continues only on their decision", () => {
+    game.togglePause();
+    expect(game.paused).toBe(false);
+    toQuestion();
+    game.togglePause();
+    game.buzz(ann.id, 0);
+    game.judge(false);
+    expect(game.viewFor(bob.id).paused).toBe(true);
+    game.replay();
+    expect(game.viewFor(bob.id).paused).toBe(false);
+    game.togglePause();
+    game.reveal();
+    expect(game.viewFor(bob.id).paused).toBe(false);
+  });
+  it("optionally counts down before continuing after a wrong answer", () => {
+    game.settings.countdownAfterWrong = true;
+    toQuestion();
+    game.buzz(ann.id, 0);
+    game.judge(false);
+    expect(game.viewFor(bob.id)).toMatchObject({ phase: "resuming", countdownMs: 3000, question: { text: "Question 1" }, answer: null });
+    expect(game.buzz(bob.id, 0)).toBe(false);
+    toQuestion();
+    expect(game.phase).toBe("question");
+    time += 4999;
+    expect(game.buzz(ann.id, 0)).toBe(false);
+    time += 1;
+    expect(game.buzz(ann.id, 0)).toBe(true);
+    game.judge(false);
+    game.reveal();
+    time += 3000;
+    expect(game.tick()).toBe(false);
+    expect(game.phase).toBe("reveal");
   });
   it("does not accept a buzz during the countdown", () => {
     expect(game.buzz(ann.id, 0)).toBe(false);

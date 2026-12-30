@@ -11,7 +11,12 @@ export interface VoiceQuestion {
   answerMedia: MediaRef;
 }
 
-export interface Settings { countdownSeconds: number; lockoutSeconds: number }
+export interface Settings {
+  countdownSeconds: number;
+  lockoutSeconds: number;
+  /** Counts down again before the question continues after a wrong answer. */
+  countdownAfterWrong: boolean;
+}
 
 export interface Player {
   id: string; key: string; nick: string; avatar: string; score: number; connected: boolean; lockedUntil: number;
@@ -27,6 +32,7 @@ export class Game {
   answering: string | null = null;
   countdownEndsAt = 0;
   replays = 0;
+  paused = false;
   readonly players: Player[] = [];
 
   constructor(readonly questions: VoiceQuestion[], readonly settings: Settings, private now: () => number = Date.now) {
@@ -83,12 +89,16 @@ export class Game {
     for (const p of this.players) p.lockedUntil = 0;
     this.phase = "countdown";
     this.replays = 0;
+    this.paused = false;
     this.countdownEndsAt = this.now() + this.settings.countdownSeconds * 1000;
   }
 
+  /** Before a question, or before continuing it after a wrong answer. */
+  get countingDown() { return this.phase === "countdown" || this.phase === "resuming"; }
+
   /** Returns true when the time alone changed the state. */
   tick(): boolean {
-    if (this.phase !== "countdown" || this.now() < this.countdownEndsAt) return false;
+    if (!this.countingDown || this.now() < this.countdownEndsAt) return false;
     this.phase = "question";
     return true;
   }
@@ -106,19 +116,32 @@ export class Game {
     if (this.phase !== "answering") return;
     const player = this.player(this.answering!);
     this.answering = null;
-    this.phase = correct ? "reveal" : "question";
-    if (!player) return;
-    if (correct) player.score += this.question.points;
-    else {
-      player.score -= this.question.penalty;
-      player.lockedUntil = this.now() + this.settings.lockoutSeconds * 1000;
+    if (correct) {
+      this.showAnswer();
+      if (player) player.score += this.question.points;
+      return;
     }
+    let continuesAt = this.now();
+    this.phase = "question";
+    if (this.settings.countdownAfterWrong) {
+      this.phase = "resuming";
+      continuesAt = this.countdownEndsAt = this.now() + this.settings.countdownSeconds * 1000;
+    }
+    if (!player) return;
+    player.score -= this.question.penalty;
+    // Counted from the moment the others can buzz, otherwise the countdown would use the lockout up.
+    player.lockedUntil = continuesAt + this.settings.lockoutSeconds * 1000;
   }
 
   reveal() {
-    if (this.phase !== "question" && this.phase !== "answering") return;
+    if (this.phase !== "question" && this.phase !== "answering" && this.phase !== "resuming") return;
     this.answering = null;
+    this.showAnswer();
+  }
+
+  private showAnswer() {
     this.phase = "reveal";
+    this.paused = false;
   }
 
   /** The film or sound now on the players' screens, if any. */
@@ -127,7 +150,14 @@ export class Game {
     return media && media.kind !== "photo" ? media : null;
   }
 
-  replay() { if (this.playing) this.replays++; }
+  /** Plays it from the beginning. */
+  replay() {
+    if (!this.playing) return;
+    this.replays++;
+    this.paused = false;
+  }
+
+  togglePause() { if (this.playing) this.paused = !this.paused; }
 
   adjustScore(id: string, delta: number) {
     const player = this.player(id);
@@ -137,7 +167,7 @@ export class Game {
   /** The only way game data reaches players: hidden information is never included. */
   viewFor(id: string): PlayerView {
     const now = this.now();
-    const showQuestion = this.phase === "question" || this.phase === "answering" || this.phase === "reveal";
+    const showQuestion = this.phase === "question" || this.phase === "answering" || this.phase === "resuming" || this.phase === "reveal";
     const { text, questionMedia, answer, answerMedia } = this.question;
     return {
       phase: this.phase,
@@ -146,11 +176,12 @@ export class Game {
       players: this.players.map(({ id, nick, avatar, score, connected }) => ({ id, nick, avatar, score, connected })),
       you: id,
       answering: this.answering,
-      countdownMs: this.phase === "countdown" ? Math.max(0, this.countdownEndsAt - now) : 0,
+      countdownMs: this.countingDown ? Math.max(0, this.countdownEndsAt - now) : 0,
       lockedMs: Math.max(0, (this.player(id)?.lockedUntil ?? 0) - now),
       question: showQuestion ? { text, media: questionMedia } : null,
       answer: this.phase === "reveal" ? { text: answer, media: answerMedia } : null,
       replays: this.replays,
+      paused: this.paused,
     };
   }
 
