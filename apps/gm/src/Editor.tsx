@@ -7,6 +7,7 @@ import { ClipEditor, formatTime, type Choice as Fragments } from "./ClipEditor.t
 import { CropBox } from "./CropBox.tsx";
 import { Confirm } from "./Dialog.tsx";
 import { NumberInput } from "./NumberInput.tsx";
+import { LEVELS, LEVEL_NAMES, levelOf, type Level } from "./levels.ts";
 import { MAX_POINTS } from "./points.ts";
 import { readScoring } from "./scoring.ts";
 import { pathOf } from "./dropped.ts";
@@ -27,14 +28,15 @@ async function cutClip(setId: string, source: MediaSource, { question, answer }:
   return { question: first, answer: answer ? await cut(answer, previous?.answer) : first, source: source.path };
 }
 
-const newQuestion = (previous?: Question): Question => ({
-  id: randomCode(16), type: "photo", name: "", text: "", answer: "", points: readScoring().points, penalty: readScoring().penalty, photo: null, crop: INITIAL_CROP, clip: null,
+const newQuestion = (setLevel: Level, previous?: Question, scoring = readScoring().levels[setLevel]): Question => ({
+  id: randomCode(16), type: "photo", name: "", text: "", answer: "", points: scoring.points, penalty: scoring.penalty, photo: null, crop: INITIAL_CROP, clip: null,
   // The next question is usually of the same kind.
-  choice: previous?.choice ? { ...previous.choice, wrong: previous.choice.wrong.map(() => ""), points: readScoring().orderPoints } : null,
+  choice: previous?.choice ? { ...previous.choice, wrong: previous.choice.wrong.map(() => ""), points: scoring.orderPoints } : null,
+  level: null,
 });
 
 export function Editor({ id, initial, onExit }: { id: string; initial: QuizSet; onExit: () => void }) {
-  const [set, setSet] = useState<QuizSet>(() => (initial.questions.length ? initial : { ...initial, questions: [newQuestion()] }));
+  const [set, setSet] = useState<QuizSet>(() => (initial.questions.length ? initial : { ...initial, questions: [newQuestion(initial.level)] }));
   const [selectedId, setSelectedId] = useState(set.questions[0]!.id);
   const [status, setStatus] = useState<SaveStatus>("saved");
   const [deleting, setDeleting] = useState<Question | null>(null);
@@ -86,7 +88,7 @@ export function Editor({ id, initial, onExit }: { id: string; initial: QuizSet; 
   useEffect(() => { selectedItem.current?.scrollIntoView({ block: "nearest" }); }, [selected.id, index]);
   const change = (questionId: string, patch: Partial<Question>) =>
     setSet((s) => ({ ...s, questions: s.questions.map((q) => (q.id === questionId ? { ...q, ...patch } : q)) }));
-  const add = () => { const q = newQuestion(questions.at(-1)); setSet((s) => ({ ...s, questions: [...s.questions, q] })); setSelectedId(q.id); };
+  const add = () => { const q = newQuestion(set.level, questions.at(-1)); setSet((s) => ({ ...s, questions: [...s.questions, q] })); setSelectedId(q.id); };
   const move = (by: -1 | 1) => setSet((s) => {
     const list = [...s.questions];
     [list[index], list[index + by]] = [list[index + by]!, list[index]!];
@@ -95,7 +97,7 @@ export function Editor({ id, initial, onExit }: { id: string; initial: QuizSet; 
   const remove = (question: Question) => {
     setDeleting(null);
     const rest = questions.filter((q) => q.id !== question.id);
-    const next = rest.length ? rest : [newQuestion()];
+    const next = rest.length ? rest : [newQuestion(set.level)];
     setSet((s) => ({ ...s, questions: next }));
     setSelectedId(next[Math.min(index, next.length - 1)]!.id);
   };
@@ -110,6 +112,11 @@ export function Editor({ id, initial, onExit }: { id: string; initial: QuizSet; 
           setLeaving(true);
         }}>{leaving && cutting ? "Kończę wycinanie…" : "Wróć do zestawów"}</button>
         <input className="set-name" aria-label="Nazwa zestawu" value={set.name} maxLength={MAX_SET_NAME} onChange={(e) => setSet((s) => ({ ...s, name: e.target.value }))} />
+        <label className="set-level">Poziom zestawu
+          <select value={set.level} onChange={(e) => setSet((s) => ({ ...s, level: Number(e.target.value) as Level }))}>
+            {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAMES[l]}</option>)}
+          </select>
+        </label>
         <p role="status" className={status === "failed" ? "error" : "muted"}>{cutting && status !== "failed" ? `Wycinanie fragmentów (${cutting})…` : STATUS[status]}</p>
         {status === "failed" && <button onClick={() => void autosave.flush()}>Spróbuj ponownie</button>}
       </header>
@@ -121,14 +128,15 @@ export function Editor({ id, initial, onExit }: { id: string; initial: QuizSet; 
                 <span>{i + 1}.</span>
                 <span className="title">{q.name.trim() || q.answer || q.text || "Nowe pytanie"}</span>
                 {jobs.has(q.id) ? <small className={jobs.get(q.id) === "failed" ? "error" : ""}>{jobs.get(q.id) === "failed" ? "nie udało się wyciąć" : "wycinanie…"}</small>
-                  : !isReady(q) && <small>niedokończone</small>}
+                  : !isReady(q) ? <small>niedokończone</small>
+                  : levelOf(q, set) !== set.level && <small>{LEVEL_NAMES[q.level!].toLowerCase()}</small>}
               </button>
             </li>
           ))}
         </ol>
         <button className="primary" onClick={add}>Dodaj pytanie</button>
       </nav>
-      <QuestionForm key={selected.id} setId={id} question={selected} job={jobs.get(selected.id)} onChange={(patch) => change(selected.id, patch)}
+      <QuestionForm key={selected.id} setId={id} setLevel={set.level} level={levelOf(selected, set)} question={selected} job={jobs.get(selected.id)} onChange={(patch) => change(selected.id, patch)}
         onCut={(source, choice) => startCutting(selected, source, choice)} onMediaChosen={() => setJob(selected.id, null)} />
       <footer>
         <button disabled={index === 0} onClick={() => move(-1)}>Przesuń wyżej</button>
@@ -141,21 +149,23 @@ export function Editor({ id, initial, onExit }: { id: string; initial: QuizSet; 
 }
 
 interface FormProps {
-  setId: string; question: Question; job: Job | undefined;
+  setId: string; setLevel: Level; question: Question; job: Job | undefined;
+  /** Of the question, or of the set when the question has no own level. */
+  level: Level;
   onChange: (patch: Partial<Question>) => void;
   onCut: (source: MediaSource, fragments: Fragments) => void;
   /** Another file replaces the one that could not be cut. */
   onMediaChosen: () => void;
 }
 
-function QuestionForm({ setId, question, job, onChange, onCut, onMediaChosen }: FormProps) {
+function QuestionForm({ setId, setLevel, level, question, job, onChange, onCut, onMediaChosen }: FormProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const [source, setSource] = useState<MediaSource | null>(null);
   const input = useRef<HTMLInputElement>(null);
   // Switching the kind there and back must not lose the options.
-  const lastChoice = useRef(question.choice ?? newChoice(readScoring().orderPoints));
+  const lastChoice = useRef(question.choice ?? newChoice(readScoring().levels[level].orderPoints));
   const [scoring] = useState(readScoring);
   if (question.choice) lastChoice.current = question.choice;
   const removeMedia = () => { setError(null); onChange({ type: "photo", photo: null, clip: null }); };
@@ -245,8 +255,14 @@ function QuestionForm({ setId, question, job, onChange, onCut, onMediaChosen }: 
         {question.choice ? <ChoiceFields answer={question.answer} choice={question.choice} showPoints={!scoring.uniform} onChange={onChange} /> : (
           <label className="field">Odpowiedź<input value={question.answer} maxLength={500} onChange={(e) => onChange({ answer: e.target.value })} /></label>
         )}
+        <label className="field">Poziom trudności
+          <select value={question.level ?? ""} onChange={(e) => onChange({ level: e.target.value ? (Number(e.target.value) as Level) : null })}>
+            <option value="">Jak zestaw ({LEVEL_NAMES[setLevel].toLowerCase()})</option>
+            {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAMES[l]}</option>)}
+          </select>
+        </label>
         {scoring.uniform ? (
-          <p className="muted">Punktacja jest jednakowa we wszystkich zestawach. To pytanie: {question.choice ? scoring.orderPoints.join(", ") : scoring.points} pkt, kara za błąd: {scoring.penalty}. Zmienisz ją na stronie głównej, przycisk „Punktacja”.</p>
+          <p className="muted">Punktacja jest jednakowa we wszystkich zestawach i zależy od poziomu trudności. To pytanie: {question.choice ? scoring.levels[level].orderPoints.join(", ") : scoring.levels[level].points} pkt, kara za błąd: {scoring.levels[level].penalty}. Zmienisz ją na stronie głównej, przycisk „Punktacja”.</p>
         ) : <div className="points">
           {!question.choice && <PointsField label="Punkty" value={question.points} onChange={(points) => onChange({ points })} />}
           <PointsField label="Kara za błąd (0 = brak)" value={question.penalty} onChange={(penalty) => onChange({ penalty })} />

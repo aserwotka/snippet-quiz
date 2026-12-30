@@ -26,15 +26,19 @@ export function PointsListInput({ label, value, onChange, onValid }: { label?: s
   );
 }
 
+export const PointsListHint = ({ valid }: { valid: boolean }) => (
+  <small className={valid ? "muted" : "error"}>
+    {valid ? "Najszybszy gracz dostaje pierwszą wartość, następny drugą itd. Pozostali dostają ostatnią." : "Wpisz od 1 do 8 liczb oddzielonych przecinkami, np. 10, 5, 3, 2, 1, 0."}
+  </small>
+);
+
 /** The same with a label and an explanation. */
 export function PointsListField({ label, value, onChange }: { label: string; value: number[]; onChange: (value: number[]) => void }) {
   const [valid, setValid] = useState(true);
   return (
     <label className="field">{label}
       <PointsListInput value={value} onChange={onChange} onValid={setValid} />
-      <small className={valid ? "muted" : "error"}>
-        {valid ? "Najszybszy gracz dostaje pierwszą wartość, następny drugą itd. Pozostali dostają ostatnią." : "Wpisz od 1 do 8 liczb oddzielonych przecinkami, np. 10, 5, 3, 2, 1, 0."}
-      </small>
+      <PointsListHint valid={valid} />
     </label>
   );
 }

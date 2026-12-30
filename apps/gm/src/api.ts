@@ -1,4 +1,5 @@
 import type { Progress, Settings } from "@snippet-quiz/shared";
+import type { Level } from "./levels.ts";
 
 /** Access to question sets on the disk. The requests are answered by the Windows application (apps/library). */
 export interface Crop { x: number; y: number; width: number; height: number }
@@ -41,9 +42,11 @@ export interface Question {
   clip: Clip | null;
   /** Null in questions answered aloud. A multiple choice question may have no media. */
   choice: Choice | null;
+  /** Null: the same as the set. */
+  level: Level | null;
 }
 
-export interface QuizSet { name: string; questions: Question[] }
+export interface QuizSet { name: string; questions: Question[]; level: Level }
 export interface QuizSetSummary { id: string; name: string; questionCount: number; readyCount: number; readable: boolean }
 
 /** Scoring of one question in a session. `orderPoints` belongs to multiple choice. */

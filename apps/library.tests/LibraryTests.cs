@@ -140,6 +140,21 @@ public sealed class LibraryTests : IFileDialogs
     }
 
     [Fact]
+    public void LevelsAreStoredCheckedAndExported()
+    {
+        var id = _library.Create("Quiz").Id;
+        Assert.Equal(1, _library.Open(id).Level);
+        _library.Save(id, new QuizSet("Quiz", [Photo("a", null), Photo("b", null) with { Level = 3 }], 2));
+        var zip = Path.Combine(_folder, "levels.zip");
+        _library.Export(id, zip);
+        var set = _library.Open(_library.Import(zip).Id);
+        Assert.Equal(2, set.Level);
+        Assert.Equal([null, 3], set.Questions.Select(q => q.Level));
+        Assert.Throws<InvalidQuizException>(() => _library.Save(id, set with { Level = 4 }));
+        Assert.Throws<InvalidQuizException>(() => _library.Save(id, set with { Questions = [Photo("a", null) with { Level = 0 }] }));
+    }
+
+    [Fact]
     public void HiddenPenaltiesOfVersion4AreTurnedOff()
     {
         var id = _library.Create("Quiz").Id;

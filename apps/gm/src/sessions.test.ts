@@ -3,9 +3,9 @@ import { api, ApiError, type Question, type SavedSession } from "./api.ts";
 import { distribute, draw, loadSession } from "./sessions.ts";
 
 const question = (id: string, patch: Partial<Question> = {}): Question => ({
-  id, type: "photo", name: "", text: "T", answer: "A", points: 1, penalty: 0, photo: "a.webp", crop: { x: 0, y: 0, width: 1, height: 1 }, clip: null, choice: null, ...patch,
+  id, type: "photo", name: "", text: "T", answer: "A", points: 1, penalty: 0, photo: "a.webp", crop: { x: 0, y: 0, width: 1, height: 1 }, clip: null, choice: null, level: null, ...patch,
 });
-const set = (prefix: string, count: number) => ({ name: prefix, questions: Array.from({ length: count }, (_, i) => question(`${prefix}${i}`)) });
+const set = (prefix: string, count: number) => ({ name: prefix, level: 2 as const, questions: Array.from({ length: count }, (_, i) => question(`${prefix}${i}`)) });
 afterEach(() => { vi.restoreAllMocks(); });
 
 it("splits questions equally and fills in for small sets", () => {
@@ -37,9 +37,10 @@ it("continues with the unplayed questions and the scoring of the session", async
   vi.spyOn(api, "openSession").mockResolvedValue(saved);
   vi.spyOn(api, "open").mockImplementation(async (id) => {
     if (id !== "A") throw new ApiError(404, "");
-    return { name: "A", questions: [question("choice", { choice }), question("changed", { choice }), question("a0")] };
+    return { name: "A", level: 2, questions: [question("choice", { choice, level: 3 }), question("changed", { choice }), question("a0")] };
   });
   const { plan, missing } = await loadSession("s1");
   expect(missing).toBe(2);
+  expect(plan.items.map((i) => i.level)).toEqual([2, 3, 2]);
   expect(plan.items.map(({ question: q }) => [q.id, q.points, q.penalty, q.choice?.points])).toEqual([["a0", 9, 4, undefined], ["choice", 9, 4, [5, 3]], ["changed", 1, 0, [1]]]);
 });

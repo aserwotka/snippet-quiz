@@ -117,3 +117,10 @@ dialog.wide h2 { font-size: 1.15rem; overflow-wrap: anywhere; }
 .setup td input:not([type=number]) { width: 9rem; }
 .scoring { display: grid; gap: 1rem; margin-top: 1rem; }
 .uniform { display: flex; align-items: center; gap: .6rem; }
+.scoring table { border-spacing: 0 .5rem; }
+.scoring th { text-align: left; font-weight: 400; padding-right: 1rem; }
+.scoring thead th { color: var(--muted); }
+.scoring td { padding-right: 1rem; }
+.scoring td input { width: 100%; }
+.set-level { display: flex; align-items: center; gap: .6rem; }
+.field select { width: 100%; }

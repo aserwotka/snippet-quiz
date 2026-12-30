@@ -11,8 +11,9 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 - After every change of the protocol the player page must be deployed and the application rebuilt together.
 - Multiple choice questions are built, tested and deployed; the user has not tried them yet.
 - Saved sessions, several question sets in a session, changing the scoring for one session, and penalties in multiple choice are built, tested and deployed; the user has not tried them yet.
-- One scoring for all sets is built and tested too.
-- Everything from the original requirements is built; difficulty levels and the tournament mode were added by the user on 2026-12-30 for later. Next: a game with real players, then including FFmpeg with the application.
+- One scoring for all sets works too.
+- Difficulty levels are built and tested; the user has not tried them yet.
+- Everything from the original requirements is built. The tournament mode was added by the user on 2026-12-30 for later. Next: a game with real players, then including FFmpeg with the application.
 
 ## Overview
 
@@ -40,6 +41,7 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 - The start page lists the sets: play, edit, export, remove; create and import.
 - Sets are folders in `%USERPROFILE%\Snippet-Quiz`. Folder names have no spaces.
 - A question has a photo with a selected rectangle, or fragments of a film or a recording, and a text, an answer, points and a penalty, and optionally a name that only the GM sees in the list. Unfinished questions are kept but left out of the game; the GM is told about them when preparing a session. The penalty is off (0) in every new question.
+- Every question has a difficulty level: its own, or the level of the set (easy unless changed). The GM sees it in the editor, when changing the scoring of a session and during the game; players do not.
 - A photo is copied into the set, reduced to 1920 px on the longer side with its proportions kept. The original file is only read.
 - Files are chosen with a button or dropped onto the question.
 - For a film or a recording the GM chooses a question fragment and an answer fragment, or one for both, each up to 120 s. They are cut out in the background, so other questions can be edited meanwhile, reduced to at most 720p and stored in the set. They can be changed later while the original file is in its place.
@@ -49,7 +51,7 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 
 ### Session
 - The GM presses "Graj" next to a set and prepares a session: which sets, how many questions in total (split equally between the sets) or from each set, and the order: random (default) or as in the sets, from the first question. Questions do not repeat within a session.
-- One scoring for all sets, set with "Punktacja" on the start page and on by default: 10 for "Kto pierwszy", 10, 5, 3, 2, 1, 0 for "Głosowanie", no penalty. It is applied to the questions of every new session; what is written in the sets stays there but is not used, and the editor does not show it. When it is turned off, the scoring of the questions is used and these values are given only to new questions.
+- One scoring for all sets, per difficulty level, set with "Punktacja" on the start page and on by default (table below). It is applied to the questions of every new session; what is written in the sets stays there but is not used, and the editor does not show it. When it is turned off, the scoring of the questions is used and these values are given only to new questions, by the level of the set.
 - Before opening the session the GM can change points and penalties of the drawn questions, also one penalty for all. This is saved in the session, never in the sets.
 - After opening the GM gets a 5-character code and a link for the players.
 - In the lobby the GM sets the countdown (1-10 s, default 3) and the lockout after a wrong answer (0-60 s, default 5).
@@ -70,6 +72,12 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 - After losing the connection the page keeps trying to reconnect.
 - If the browser blocks WebRTC or the connection fails, the player sees advice on what to do.
 
+| Level | Kto pierwszy | Głosowanie | Penalty |
+|---|---|---|---|
+| Łatwy | 10 | 10, 5, 3, 2, 1, 0 | 0 |
+| Średni | 20 | 20, 10, 5, 3, 2, 0 | 0 |
+| Trudny | 30 | 30, 15, 8, 4, 2, 0 | 0 |
+
 ### Voice questions ("Kto pierwszy" in the editor)
 1. A player buzzes with the "Zgłaszam się" button or the space bar. The first buzz to reach the GM wins.
 2. A sound is played, and the question is dimmed under a large "Odpowiada: nick". Everyone else's buzzer is greyed out. There is no queue.
@@ -87,18 +95,6 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 
 ## Agreed, not built yet
 
-### Difficulty levels
-
-Three levels. A set is "Łatwy" by default. The uniform scoring is then set per level; defaults:
-
-| Level | Kto pierwszy | Głosowanie |
-|---|---|---|
-| 1, Łatwy | 10 | 10, 5, 3, 2, 1, 0 |
-| 2, medium | 20 | 20, 10, 5, 3, 2, 0 |
-| 3, hard | 30 | 30, 15, 8, 4, 2, 0 |
-
-Every question has a level. The GM can set one level for a whole set, which all its questions then get by default, or mix levels inside one set.
-
 ### Tournament mode
 
 - Players see the sets of the session and the three difficulty levels in each.
@@ -112,7 +108,10 @@ Technical note: media of the next question can no longer be sent in advance, sin
 
 ## Next steps
 
-At any time: a game with films and more players. Before giving the application to other people: include FFmpeg with it (now it must be installed separately). Merge `prototype` into `main` when the user decides it is ready, e.g. after that game.
+1. Tournament mode.
+2. Downloading FFmpeg by the application when it is first needed (a fixed version with a checked hash, after asking the GM), and a package that runs without building.
+
+At any time: a game with films and more players. Merge `prototype` into `main` when the user decides it is ready, e.g. after that game.
 
 ## Open questions
 

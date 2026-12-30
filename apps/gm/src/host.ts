@@ -28,6 +28,8 @@ export class Host {
   private lastSaved = "";
   private readonly autosave: Autosave<SavedSession>;
   private readonly name: string;
+  /** Questions still to be played when the session was opened. */
+  private readonly items: SessionPlan["items"];
   /** All questions of the session, also the played ones. */
   private readonly entries: SessionQuestion[];
   private secret: string;
@@ -40,6 +42,7 @@ export class Host {
   constructor({ id, name, items, previous }: SessionPlan, readonly prepared: Prepared) {
     this.game = new Game(prepared.questions, previous?.settings ?? { countdownSeconds: 3, lockoutSeconds: 5, countdownAfterWrong: false }, undefined, previous);
     this.name = name;
+    this.items = items;
     this.entries = [...(previous?.questions.slice(0, previous.completed) ?? []), ...items.map(toEntry)];
     // The same code and secret as before, so that the players' links still work.
     this.code = previous?.code ?? randomCode(ROOM_CODE_LENGTH);
@@ -58,6 +61,9 @@ export class Host {
     this.lastSaved = text;
     this.autosave.schedule(session);
   }
+
+  /** Difficulty of the current question. */
+  get level() { return this.items[this.game.index - (this.entries.length - this.items.length)]!.level; }
 
   retrySaving() { void this.autosave.flush(); }
 

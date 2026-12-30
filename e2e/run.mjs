@@ -36,8 +36,8 @@ const isUp = (url) => fetch(url).then(async (r) => (await r.text()).includes("Sn
 
 // The interface normally gets question sets from the Windows application; here the test answers instead.
 const photo = (id, text, answer, points, penalty, x, y, width, height) =>
-  ({ id, type: "photo", name: "", text, answer, points, penalty, photo: `${id}.svg`, crop: { x, y, width, height }, clip: null, choice: null });
-const SET = { name: "Testowy", questions: [
+  ({ id, type: "photo", name: "", text, answer, points, penalty, photo: `${id}.svg`, crop: { x, y, width, height }, clip: null, choice: null, level: null });
+const SET = { name: "Testowy", level: 1, questions: [
   photo("lighthouse", "Co to za budowla?", "Latarnia morska", 3, 0, 0.44, 0.4, 0.13, 0.16),
   photo("balloon", "Czym można tak podróżować?", "Balon na ogrzane powietrze", 2, 1, 0.44, 0.7, 0.12, 0.18),
   photo("saturn", "Fragment czego widać na obrazku?", "Saturn i jego pierścienie", 4, 2, 0.14, 0.5, 0.2, 0.22),
@@ -47,7 +47,7 @@ const SET = { name: "Testowy", questions: [
   { ...photo("draft", "Niedokończone", "", 1, 0, 0, 0, 1, 1), photo: null },
 ] };
 const text = (id, answer, wrong) => ({ ...photo("text", `Pytanie ${id}?`, answer, 0, 0, 0, 0, 1, 1), id, photo: null, choice: { wrong: [wrong], timeLimit: 0, points: [2] } });
-const SETS = { test: SET, other: { name: "Dodatkowy", questions: [text("x1", "Tak", "Nie"), text("x2", "Dobrze", "Źle"), text("x3", "Lewo", "Prawo")] } };
+const SETS = { test: SET, other: { name: "Dodatkowy", level: 2, questions: [text("x1", "Tak", "Nie"), text("x2", "Dobrze", "Źle"), text("x3", "Lewo", "Prawo")] } };
 const sessions = new Map();
 async function serveLibrary(page) {
   await page.route("**/api/**", (route) => {
@@ -335,7 +335,7 @@ try {
   await gm.getByLabel("Jak w zestawie").check();
   await gm.screenshot({ path: `${OUTPUT}/setup.png` });
   await button(gm, "Zmień punktację").click();
-  assert.deepEqual(await Promise.all([1, 2, 3].map((n) => gm.getByLabel(`Punkty, pytanie ${n}`).inputValue())), ["10", "10", "10, 5, 3, 2, 1, 0"]);
+  assert.deepEqual(await Promise.all([1, 2, 3].map((n) => gm.getByLabel(`Punkty, pytanie ${n}`).inputValue())), ["10", "10", "20, 10, 5, 3, 2, 0"]);
   await gm.getByLabel("Punkty, pytanie 1").fill("7");
   await gm.getByLabel("Punkty, pytanie 3").fill("6, 3");
   await gm.getByLabel("Kara za błąd we wszystkich").fill("1");
@@ -401,6 +401,7 @@ try {
   await button(gm, "Poprawna").click();
   assert.equal(await scoreOf("Gracz 1"), 9);
   await button(gm, "Następne pytanie").click();
+  await gm.getByText("poziom średni").waitFor();
   await option(players[0], "Tak").click();
   await option(players[1], "Nie").click();
   await button(gm, "Pokaż odpowiedź").click();

@@ -19,8 +19,9 @@ public sealed record Choice(IReadOnlyList<string> Wrong, int TimeLimit, IReadOnl
 /// <param name="Photo">File name in the media folder of the set; only in photo questions.</param>
 /// <param name="Clip">Only in video and audio questions.</param>
 /// <param name="Choice">Null in questions answered aloud. A multiple choice question may have no media.</param>
+/// <param name="Level">Difficulty from 1 to 3; null means the same as the set.</param>
 public sealed record Question(
-    string Id, string Type, string Name, string Text, string Answer, int Points, int Penalty, string? Photo, Crop Crop, Clip? Clip, Choice? Choice)
+    string Id, string Type, string Name, string Text, string Answer, int Points, int Penalty, string? Photo, Crop Crop, Clip? Clip, Choice? Choice, int? Level = null)
 {
     public const string PhotoType = "photo", VideoType = "video", AudioType = "audio";
 
@@ -60,7 +61,8 @@ public sealed record SessionScore(string Nick, string Avatar, int Score);
 /// <param name="Readable">False when the file is damaged or comes from a newer version of the application.</param>
 public sealed record SessionSummary(string Id, string Name, DateTime SavedAt, int Completed, int Total, IReadOnlyList<SessionScore> Players, bool Readable);
 
-public sealed record QuizSet(string Name, IReadOnlyList<Question> Questions);
+/// <param name="Level">Difficulty of the questions without their own: 1 (the easiest) to 3.</param>
+public sealed record QuizSet(string Name, IReadOnlyList<Question> Questions, int Level = 1);
 
 /// <param name="Id">Name of the folder that holds the set.</param>
 /// <param name="Readable">False when the files are damaged or come from a newer version of the application.</param>

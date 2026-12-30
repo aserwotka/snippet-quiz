@@ -2,6 +2,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { MAX_PLAYERS, Stage, VolumeSlider, byScore, useSecondsLeft, type Player } from "@snippet-quiz/shared";
 import { Confirm } from "./Dialog.tsx";
 import { Host, SIGNALING_URL } from "./host.ts";
+import { LEVEL_NAMES } from "./levels.ts";
 
 export function SessionScreen({ host, onExit }: { host: Host; onExit: () => void }) {
   const version = useSyncExternalStore(host.subscribe, host.getVersion);
@@ -27,7 +28,7 @@ export function SessionScreen({ host, onExit }: { host: Host; onExit: () => void
         {game.phase === "lobby" && game.resumed && <p className="panel">Wznawiasz sesję od pytania {game.index + 1} z {game.total}. Gracze wracają tym samym linkiem i swoim kluczem, który widać na liście graczy.</p>}
         {game.phase === "lobby" ? <LobbySettings host={host} /> : game.phase !== "summary" && (
           <section className="panel question">
-            <p className="muted">Pytanie {game.index + 1} z {game.total}, {game.question.choice
+            <p className="muted">Pytanie {game.index + 1} z {game.total}, poziom {LEVEL_NAMES[host.level].toLowerCase()}, {game.question.choice
               ? `punkty za kolejne poprawne odpowiedzi: ${game.question.choice.points.join(", ")}`
               : `za poprawną odpowiedź ${game.question.points} pkt`}{game.question.penalty > 0 && `, za błędną −${game.question.penalty} pkt`}</p>
             <h2>{game.question.text}</h2>

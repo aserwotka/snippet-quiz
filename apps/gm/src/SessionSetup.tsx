@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { randomCode } from "@snippet-quiz/shared";
 import { api, type Question, type QuizSetSummary } from "./api.ts";
+import { LEVEL_NAMES } from "./levels.ts";
 import { NumberInput, PointsListInput } from "./NumberInput.tsx";
 import { MAX_POINTS } from "./points.ts";
 import { readScoring, scored } from "./scoring.ts";
@@ -37,7 +38,7 @@ export function SessionSetup({ sets, first, onBack, onOpen }: Props) {
     split(ids, limited && total > 0 ? total : Infinity);
   };
 
-  const drawItems = async () => (await drawQuestions()).map((item) => ({ ...item, question: scored(item.question, scoring) }));
+  const drawItems = async () => (await drawQuestions()).map((item) => ({ ...item, question: scored(item.question, item.level, scoring) }));
   const drawQuestions = async () => draw(await Promise.all([...counts].map(async ([id, count]) => ({ id, count, set: await api.open(id) }))), random);
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -89,7 +90,7 @@ export function SessionSetup({ sets, first, onBack, onOpen }: Props) {
           <label><input type="radio" name="order" checked={!random} onChange={() => { setRandom(false); setItems(null); }} /> Jak w zestawie, od pierwszego pytania</label>
         </fieldset>
         <p className="muted">{scoring.uniform
-          ? `Punktacja jednakowa we wszystkich zestawach. Kto pierwszy: ${scoring.points}, głosowanie: ${scoring.orderPoints.join(", ")}, kara za błąd: ${scoring.penalty}.`
+          ? "Punktacja jednakowa we wszystkich zestawach, zależna od poziomu trudności pytania. Wartości ustawisz na stronie głównej, przycisk „Punktacja”."
           : "Punktacja zapisana w pytaniach."}</p>
       </section>
       {failure}
@@ -110,12 +111,13 @@ function Review({ items, names, onChange }: { items: Item[]; names: ReadonlyMap<
         <button onClick={() => onChange(items.map((i) => ({ ...i, question: { ...i.question, penalty } })))}>Ustaw</button>
       </div>
       <table className="panel">
-        <thead><tr><th>Nr</th><th>Pytanie</th><th>Punkty</th><th>Kara</th></tr></thead>
+        <thead><tr><th>Nr</th><th>Pytanie</th><th>Poziom</th><th>Punkty</th><th>Kara</th></tr></thead>
         <tbody>
-          {items.map(({ setId, question: q }, i) => (
+          {items.map(({ setId, level, question: q }, i) => (
             <tr key={`${setId} ${q.id}`}>
               <td>{i + 1}</td>
               <td>{q.name || q.answer}<small className="muted">{several && `${names.get(setId)}: `}{q.text}</small></td>
+              <td>{LEVEL_NAMES[level]}</td>
               <td>{q.choice
                 ? <PointsListInput label={`Punkty, pytanie ${i + 1}`} value={q.choice.points} onChange={(points) => patch(i, { choice: { ...q.choice!, points } })} />
                 : <NumberInput label={`Punkty, pytanie ${i + 1}`} value={q.points} max={MAX_POINTS} onChange={(points) => patch(i, { points })} />}</td>

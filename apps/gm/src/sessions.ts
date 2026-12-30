@@ -1,7 +1,8 @@
 import { ApiError, api, isReady, type Question, type QuizSet, type SavedSession, type SessionQuestion } from "./api.ts";
+import { levelOf, type Level } from "./levels.ts";
 
 /** A question of a session, with the scoring of this session. */
-export interface Item { setId: string; question: Question }
+export interface Item { setId: string; question: Question; level: Level }
 
 /** Everything needed to open a session, new or continued. */
 export interface SessionPlan { id: string; name: string; items: Item[]; previous: SavedSession | null }
@@ -35,7 +36,7 @@ function shuffle<T>(values: readonly T[]): T[] {
 export function draw(sets: { id: string; set: QuizSet; count: number }[], random: boolean): Item[] {
   const chosen = sets.flatMap(({ id, set, count }) => {
     const ready = set.questions.filter(isReady);
-    return (random ? shuffle(ready) : ready).slice(0, count).map((question) => ({ setId: id, question }));
+    return (random ? shuffle(ready) : ready).slice(0, count).map((question) => ({ setId: id, question, level: levelOf(question, set) }));
   });
   return random ? shuffle(chosen) : chosen;
 }
@@ -60,8 +61,8 @@ export async function loadSession(id: string): Promise<{ plan: SessionPlan; miss
     }));
   }
   const items = rest.flatMap((entry) => {
-    const question = sets.get(entry.set)?.questions.find((q) => q.id === entry.id);
-    return question && isReady(question) ? [{ setId: entry.set, question: withScoring(question, entry) }] : [];
+    const set = sets.get(entry.set), question = set?.questions.find((q) => q.id === entry.id);
+    return set && question && isReady(question) ? [{ setId: entry.set, question: withScoring(question, entry), level: levelOf(question, set) }] : [];
   });
   return { plan: { id, name: previous.name, items, previous }, missing: rest.length - items.length };
 }

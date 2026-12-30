@@ -24,6 +24,7 @@ Status as of 2026-12-30.
 | An interrupted question is asked again | Agreed with the user. Nobody has received points for it, and its penalties are taken back |
 | Saving starts with the first player | Trying out a set alone does not fill the list of sessions |
 | Hidden penalties of set format 4 are read as 0 | They were stored in multiple choice questions but neither shown nor used, and the user wants penalties off by default |
+| FFmpeg will be downloaded when needed, not shipped (agreed 2026-12-30) | About 120 MB that many GMs never need, and the author's own release keeps the GPL obligations simple |
 | FFmpeg as a separate program | Reads practically every format; looked up in the folder `ffmpeg` next to the application, then in PATH |
 | Unfinished questions are skipped after a warning | A half-prepared set can still be played |
 | MIT licence | Chosen by the user |

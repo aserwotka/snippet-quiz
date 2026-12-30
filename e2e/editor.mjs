@@ -226,6 +226,14 @@ try {
   await saved();
   assert.deepEqual((await library()).at(-1).choice, { wrong: ["3", "5"], timeLimit: 45, points: [5, 3, 1] });
   assert.equal((await gm.evaluate(async () => (await (await fetch("/api/sets")).json())[0])).readyCount, 2, "a question with text only is complete");
+  await gm.getByLabel("Poziom zestawu").selectOption("Średni");
+  const level = gm.getByLabel("Poziom trudności");
+  assert.equal(await level.locator("option").first().textContent(), "Jak zestaw (średni)");
+  await level.selectOption("Trudny");
+  await saved();
+  const levels = await gm.evaluate(async () => { const s = await (await fetch("/api/sets/Filmy")).json(); return [s.level, s.questions[0].level, s.questions.at(-1).level]; });
+  assert.deepEqual(levels, [2, null, 3]);
+  await gm.screenshot({ path: "e2e/output/levels-editor.png" });
   await gm.getByLabel("Bez limitu").check();
   await saved();
   assert.equal((await library()).at(-1).choice.timeLimit, 0);

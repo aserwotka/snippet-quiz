@@ -9,9 +9,10 @@ namespace SnippetQuiz.Library;
 internal static partial class QuizFile
 {
     public const string FileName = "quiz.sqlite";
-    private const int FormatVersion = 5;
+    private const int FormatVersion = 6;
     // Version 2 had only photos, version 3 had no multiple choice,
-    // version 4 had no penalties in multiple choice. They are upgraded with the next save.
+    // version 4 had no penalties in multiple choice,
+    // version 5 had no levels. They are upgraded with the next save.
     private const int OldestVersion = 2;
     private const int MaxQuestions = 1000;
 
@@ -26,6 +27,7 @@ internal static partial class QuizFile
     public static void Validate(QuizSet set)
     {
         Require(!string.IsNullOrWhiteSpace(set.Name) && set.Name.Length <= 80, "Invalid set name");
+        Require(set.Level is >= 1 and <= 3, "Invalid level");
         Require(set.Questions is not null && set.Questions.Count <= MaxQuestions, "Too many questions");
         Require(set.Questions!.Select(q => q?.Id).Distinct().Count() == set.Questions!.Count, "Duplicate question ids");
         foreach (var q in set.Questions)
@@ -40,6 +42,7 @@ internal static partial class QuizFile
                     Require(f?.File is not null && IsMediaName(f.File) && f.File.EndsWith(extension, StringComparison.Ordinal) && f.Start >= 0 && f.End > f.Start, "Invalid fragment");
                 Require(clip.Source is null or { Length: <= 1000 }, "Path too long");
             }
+            Require(q.Level is null or (>= 1 and <= 3), "Invalid level");
             Require(q.Name is { Length: <= 100 }, "Question name too long");
             if (q.Choice is { } choice)
             {
@@ -64,28 +67,28 @@ internal static partial class QuizFile
         Execute(db, $"""
             DROP TABLE IF EXISTS info;
             DROP TABLE IF EXISTS question;
-            CREATE TABLE info (name TEXT NOT NULL);
+            CREATE TABLE info (name TEXT NOT NULL, level INTEGER NOT NULL);
             CREATE TABLE question (
                 position INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, type TEXT NOT NULL, name TEXT NOT NULL,
                 text TEXT NOT NULL, answer TEXT NOT NULL, points INTEGER NOT NULL, penalty INTEGER NOT NULL,
                 photo TEXT, crop_x REAL NOT NULL, crop_y REAL NOT NULL, crop_width REAL NOT NULL, crop_height REAL NOT NULL,
                 question_file TEXT, question_start REAL, question_end REAL,
                 answer_file TEXT, answer_start REAL, answer_end REAL, source TEXT,
-                time_limit INTEGER, order_points TEXT, wrong TEXT);
+                time_limit INTEGER, order_points TEXT, wrong TEXT, level INTEGER);
             PRAGMA user_version = {FormatVersion};
             """);
-        Execute(db, "INSERT INTO info VALUES ($name)", ("$name", set.Name.Trim()));
+        Execute(db, "INSERT INTO info VALUES ($name,$level)", ("$name", set.Name.Trim()), ("$level", set.Level));
         for (var i = 0; i < set.Questions.Count; i++)
         {
             var q = set.Questions[i];
-            Execute(db, "INSERT INTO question VALUES ($position,$id,$type,$name,$text,$answer,$points,$penalty,$photo,$x,$y,$w,$h,$qf,$qs,$qe,$af,$as,$ae,$source,$limit,$order,$wrong)",
+            Execute(db, "INSERT INTO question VALUES ($position,$id,$type,$name,$text,$answer,$points,$penalty,$photo,$x,$y,$w,$h,$qf,$qs,$qe,$af,$as,$ae,$source,$limit,$order,$wrong,$level)",
                 ("$position", i), ("$id", q.Id), ("$type", q.Type), ("$name", q.Name), ("$text", q.Text), ("$answer", q.Answer),
                 ("$points", q.Points), ("$penalty", q.Penalty), ("$photo", q.Photo),
                 ("$x", q.Crop.X), ("$y", q.Crop.Y), ("$w", q.Crop.Width), ("$h", q.Crop.Height),
                 ("$qf", q.Clip?.Question.File), ("$qs", q.Clip?.Question.Start), ("$qe", q.Clip?.Question.End),
                 ("$af", q.Clip?.Answer.File), ("$as", q.Clip?.Answer.Start), ("$ae", q.Clip?.Answer.End), ("$source", q.Clip?.Source),
                 ("$limit", q.Choice?.TimeLimit), ("$order", q.Choice is null ? null : JsonSerializer.Serialize(q.Choice.Points)),
-                ("$wrong", q.Choice is null ? null : JsonSerializer.Serialize(q.Choice.Wrong)));
+                ("$wrong", q.Choice is null ? null : JsonSerializer.Serialize(q.Choice.Wrong)), ("$level", q.Level));
         }
         transaction.Commit();
     }
@@ -98,28 +101,36 @@ internal static partial class QuizFile
             using var db = Open(path, SqliteOpenMode.ReadOnly);
             var version = CheckVersion(db, OldestVersion, FormatVersion, allowEmpty: false);
             using var info = db.CreateCommand();
-            info.CommandText = "SELECT name FROM info";
-            var name = info.ExecuteScalar() as string ?? "";
+            info.CommandText = $"SELECT name, {(version < 6 ? "1" : "level")} FROM info";
+            string name;
+            int level;
+            using (var row = info.ExecuteReader())
+            {
+                if (!row.Read()) throw new InvalidQuizException("The question set has no name");
+                (name, level) = (row.GetString(0), row.GetInt32(1));
+            }
             using var command = db.CreateCommand();
             command.CommandText = $"""
                 SELECT id, type, name, text, answer, points,
                     {(version == 4 ? "CASE WHEN wrong IS NULL THEN penalty ELSE 0 END" : "penalty")}, photo, crop_x, crop_y, crop_width, crop_height,
                     {(version < 3 ? "NULL, NULL, NULL, NULL, NULL, NULL, NULL" : "question_file, question_start, question_end, answer_file, answer_start, answer_end, source")},
-                    {(version < 4 ? "NULL, NULL, NULL" : "time_limit, order_points, wrong")}
+                    {(version < 4 ? "NULL, NULL, NULL" : "time_limit, order_points, wrong")},
+                    {(version < 6 ? "NULL" : "level")}
                 FROM question ORDER BY position LIMIT {MaxQuestions + 1}
                 """;
-            using var row = command.ExecuteReader();
+            using var rows = command.ExecuteReader();
             var questions = new List<Question>();
-            while (row.Read())
-                questions.Add(new Question(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetInt32(5), row.GetInt32(6),
-                    row.IsDBNull(7) ? null : row.GetString(7), new Crop(row.GetDouble(8), row.GetDouble(9), row.GetDouble(10), row.GetDouble(11)),
-                    row.IsDBNull(12) ? null : new Clip(
-                        new Fragment(row.GetString(12), row.GetDouble(13), row.GetDouble(14)),
-                        new Fragment(row.GetString(15), row.GetDouble(16), row.GetDouble(17)),
-                        row.IsDBNull(18) ? null : row.GetString(18)),
-                    row.IsDBNull(19) ? null : new Choice(
-                        JsonSerializer.Deserialize<string[]>(row.GetString(21))!, row.GetInt32(19), JsonSerializer.Deserialize<int[]>(row.GetString(20))!)));
-            var set = new QuizSet(name, questions);
+            while (rows.Read())
+                questions.Add(new Question(rows.GetString(0), rows.GetString(1), rows.GetString(2), rows.GetString(3), rows.GetString(4), rows.GetInt32(5), rows.GetInt32(6),
+                    rows.IsDBNull(7) ? null : rows.GetString(7), new Crop(rows.GetDouble(8), rows.GetDouble(9), rows.GetDouble(10), rows.GetDouble(11)),
+                    rows.IsDBNull(12) ? null : new Clip(
+                        new Fragment(rows.GetString(12), rows.GetDouble(13), rows.GetDouble(14)),
+                        new Fragment(rows.GetString(15), rows.GetDouble(16), rows.GetDouble(17)),
+                        rows.IsDBNull(18) ? null : rows.GetString(18)),
+                    rows.IsDBNull(19) ? null : new Choice(
+                        JsonSerializer.Deserialize<string[]>(rows.GetString(21))!, rows.GetInt32(19), JsonSerializer.Deserialize<int[]>(rows.GetString(20))!),
+                    rows.IsDBNull(22) ? null : rows.GetInt32(22)));
+            var set = new QuizSet(name, questions, level);
             Validate(set);
             return set;
         }
