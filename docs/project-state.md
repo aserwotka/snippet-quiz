@@ -10,8 +10,8 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 - Video and audio questions are deployed and the user is happy with them. Their remarks of 2026-12-30 are built and deployed: dropping films onto a question, recovering from player errors in the fragment editor, cutting in the background, separate coloured timelines, a cover and a sound when someone buzzes, stopping and restarting a film by the GM, an optional countdown after a wrong answer.
 - After every change of the protocol the player page must be deployed and the application rebuilt together.
 - Multiple choice questions are built, tested and deployed; the user has not tried them yet.
-- Saved sessions, several question sets in a session, changing the scoring for one session, and penalties in multiple choice are built and tested. They need a deployment, and the user has not tried them yet.
-- One scoring for all sets is built and tested, not deployed either.
+- Saved sessions, several question sets in a session, changing the scoring for one session, and penalties in multiple choice are built, tested and deployed; the user has not tried them yet.
+- One scoring for all sets is built and tested too.
 - Everything from the original requirements is built; difficulty levels and the tournament mode were added by the user on 2026-12-30 for later. Next: a game with real players, then including FFmpeg with the application.
 
 ## Overview
@@ -105,7 +105,10 @@ Every question has a level. The GM can set one level for a whole set, which all 
 - The first question is drawn. Whoever answers correctly chooses the set and the level of the next one. If nobody does, the next question is drawn.
 - A level without questions left is greyed out in its set; a set without questions left is greyed out as a whole.
 
-To settle: who chooses after a "Głosowanie" with several correct answers (the fastest?), whether there is a time limit for choosing, and what happens when the chooser leaves. Media of the next question can no longer be sent in advance, since it is not known.
+- After a "Głosowanie" with several correct answers the fastest player chooses.
+- The choice takes at most 20 seconds. After that, or when the chooser is gone, the next question is drawn.
+
+Technical note: media of the next question can no longer be sent in advance, since it is not known.
 
 ## Next steps
 
