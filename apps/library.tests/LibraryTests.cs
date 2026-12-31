@@ -35,11 +35,20 @@ public sealed class LibraryTests : IFileDialogs
     }
 
     [Fact]
+    public void CountsCompleteQuestionsOnEachLevel()
+    {
+        var (id, photo) = CreateSample();
+        _library.Save(id, new QuizSet("Filmy i gry", [Photo("a", photo), Photo("b", photo) with { Level = 3 }, Photo("c", photo), Photo("d", null)], 2));
+        Assert.Equal([0, 2, 1], Assert.Single(_library.List()).ReadyByLevel);
+    }
+
+    [Fact]
     public void SavesAndReadsASetInOrder()
     {
         var (id, photo) = CreateSample();
         Assert.Equal([Photo("b", photo), Photo("a", null)], _library.Open(id).Questions);
-        Assert.Equal(new QuizSetSummary("Filmy-i-gry", "Filmy i gry", 2, 1, true), Assert.Single(_library.List()));
+        var summary = Assert.Single(_library.List());
+        Assert.Equal(("Filmy-i-gry", "Filmy i gry", 2, 1, true), (summary.Id, summary.Name, summary.QuestionCount, summary.ReadyCount, summary.Readable));
         using var reader = new StreamReader(_library.OpenMedia(id, photo));
         Assert.Equal("picture", reader.ReadToEnd());
     }

@@ -229,6 +229,10 @@ try {
   await gm.getByLabel("Poziom zestawu").selectOption("Średni");
   const level = gm.getByLabel("Poziom trudności");
   assert.equal(await level.locator("option").first().textContent(), "Jak zestaw (średni)");
+  const listed = gm.locator("nav button.selected small");
+  assert.equal(await listed.textContent(), "", "the level of the set is not repeated");
+  await level.selectOption("Średni");
+  assert.equal(await listed.textContent(), "średni", "a level chosen for the question is shown, also the same as in the set");
   await level.selectOption("Trudny");
   await saved();
   const levels = await gm.evaluate(async () => { const s = await (await fetch("/api/sets/Filmy")).json(); return [s.level, s.questions[0].level, s.questions.at(-1).level]; });

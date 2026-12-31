@@ -66,7 +66,8 @@ public sealed record QuizSet(string Name, IReadOnlyList<Question> Questions, int
 
 /// <param name="Id">Name of the folder that holds the set.</param>
 /// <param name="Readable">False when the files are damaged or come from a newer version of the application.</param>
-public sealed record QuizSetSummary(string Id, string Name, int QuestionCount, int ReadyCount, bool Readable);
+/// <param name="ReadyByLevel">Complete questions on each level, from the easiest.</param>
+public sealed record QuizSetSummary(string Id, string Name, int QuestionCount, int ReadyCount, bool Readable, IReadOnlyList<int> ReadyByLevel);
 
 /// <summary>The request or the file is wrong; the message is for developers, not for users.</summary>
 public sealed class InvalidQuizException(string message, Exception? inner = null) : Exception(message, inner);

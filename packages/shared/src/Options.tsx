@@ -22,8 +22,7 @@ export function Options({ view, onChoose }: { view: PlayerView; onChoose?: ((opt
   return (
     <div className="options">
       <p className="options-time" role="status">
-        {view.phase === "closed" ? "Koniec wybierania. Za chwilę poprawna odpowiedź"
-          : view.phase === "question" && choice.limitMs !== null ? <>Pozostało <strong>{seconds} s</strong></>
+        {view.phase === "question" && choice.limitMs !== null ? <>Pozostało <strong>{seconds} s</strong></>
           : view.phase === "question" && onChoose ? "Wybierz odpowiedź" : null}
       </p>
       <ol className={choice.options.length === 2 || choice.options.length === 4 ? "two" : "three"}>

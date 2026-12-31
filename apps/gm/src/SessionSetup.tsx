@@ -1,19 +1,28 @@
 import { useState } from "react";
 import { randomCode } from "@snippet-quiz/shared";
 import { api, type Question, type QuizSetSummary } from "./api.ts";
-import { LEVEL_NAMES } from "./levels.ts";
+import { LEVELS, LEVEL_NAMES, type Level } from "./levels.ts";
 import { NumberInput, PointsListInput } from "./NumberInput.tsx";
 import { MAX_POINTS } from "./points.ts";
+import { Proportions } from "./Proportions.tsx";
 import { readScoring, scored } from "./scoring.ts";
 import { distribute, draw, type Item, type SessionPlan } from "./sessions.ts";
 import { questionCount } from "./words.ts";
+
+const ALL: ReadonlySet<Level> = new Set(LEVELS);
+/** Tell the sets apart on the bar of proportions; light text is readable on all of them. */
+const COLORS = ["#2f6fb5", "#a8452f", "#2f7d4f", "#7a4fb0", "#8a6a14", "#a83d74", "#1f7f86", "#5d6675"];
 
 interface Props { sets: QuizSetSummary[]; first: string; onBack: () => void; onOpen: (plan: SessionPlan) => Promise<void> }
 
 /** Choosing questions for a new session and, optionally, changing their scoring. */
 export function SessionSetup({ sets, first, onBack, onOpen }: Props) {
   const usable = sets.filter((s) => s.readable);
-  const available = (id: string) => usable.find((s) => s.id === id)!.readyCount;
+  /** Levels chosen in each set; all of them when not listed. */
+  const [levels, setLevels] = useState<ReadonlyMap<string, ReadonlySet<Level>>>(new Map());
+  const levelsOf = (id: string) => levels.get(id) ?? ALL;
+  const onLevel = (id: string, level: Level) => usable.find((s) => s.id === id)!.readyByLevel[level - 1]!;
+  const available = (id: string) => [...levelsOf(id)].reduce((sum, level) => sum + onLevel(id, level), 0);
   /** Chosen sets, in the order of choosing, with their proportions. */
   const [weights, setWeights] = useState<ReadonlyMap<string, number>>(() => new Map([[first, 1]]));
   /** Until the Game Master chooses a number, all questions are played. */
@@ -35,11 +44,18 @@ export function SessionSetup({ sets, first, onBack, onOpen }: Props) {
   const toggle = (id: string) => {
     // Without shuffling the sets are played in the order in which they were chosen.
     if (weights.has(id)) change(new Map([...weights].filter(([other]) => other !== id)));
-    else change(new Map(weights).set(id, 1));
+    // A new set gets an equal share, and the others keep their proportions.
+    else change(new Map(weights).set(id, weights.size ? [...weights.values()].reduce((a, b) => a + b) / weights.size : 1));
   };
+  const setLevel = (ids: string[], level: Level, on: boolean) => {
+    setLevels(new Map([...levels, ...ids.map((id) => [id, new Set(LEVELS.filter((l) => (l === level ? on : levelsOf(id).has(l))))] as const)]));
+    setItems(null);
+  };
+  const chosen = usable.filter((s) => weights.has(s.id));
+  const color = (id: string) => COLORS[usable.findIndex((s) => s.id === id) % COLORS.length]!;
 
   const drawItems = async () => (await drawQuestions()).map((item) => ({ ...item, question: scored(item.question, item.level, scoring) }));
-  const drawQuestions = async () => draw(await Promise.all([...counts].map(async ([id, count]) => ({ id, count, set: await api.open(id) }))), random || tournament);
+  const drawQuestions = async () => draw(await Promise.all([...counts].map(async ([id, count]) => ({ id, count, levels: levelsOf(id), set: await api.open(id) }))), random || tournament);
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setFailed(false);
@@ -69,23 +85,51 @@ export function SessionSetup({ sets, first, onBack, onOpen }: Props) {
         <ul>
           {usable.map((s) => (
             <li key={s.id}>
-              <label>
+              <label className="set">
                 <input type="checkbox" checked={counts.has(s.id)} disabled={s.readyCount === 0} onChange={() => toggle(s.id)} />
                 <span>{s.name}{s.readyCount < s.questionCount && <small className="muted">Niedokończone pytania zostaną pominięte ({s.questionCount - s.readyCount} z {s.questionCount})</small>}</span>
               </label>
               {counts.has(s.id) && (
                 <>
-                  <span className="muted" aria-label={`Liczba pytań: ${s.name}`}>{counts.get(s.id)} z {s.readyCount}</span>
-                  {weights.size > 1 && <label className="weight">Proporcja <NumberInput label={`Proporcja: ${s.name}`} value={weights.get(s.id)!} min={1} max={100} onChange={(weight) => change(new Map(weights).set(s.id, weight))} /></label>}
+                  <span className="muted" aria-label={`Liczba pytań: ${s.name}`}>pytania w grze: {counts.get(s.id)} z {available(s.id)}</span>
+                  <fieldset className="levels" aria-label={`Poziomy: ${s.name}`}>
+                    {LEVELS.map((level) => {
+                      const count = onLevel(s.id, level);
+                      return <label key={level}><input type="checkbox" disabled={count === 0} checked={count > 0 && levelsOf(s.id).has(level)} onChange={(e) => setLevel([s.id], level, e.target.checked)} /> {LEVEL_NAMES[level]} <small className="muted">{count}</small></label>;
+                    })}
+                  </fieldset>
                 </>
               )}
             </li>
           ))}
         </ul>
+        {chosen.length > 1 && (
+          <fieldset className="levels all" aria-label="Poziomy we wszystkich zestawach">
+            <span>We wszystkich zestawach:</span>
+            {LEVELS.map((level) => {
+              const having = chosen.filter((s) => onLevel(s.id, level) > 0), on = having.filter((s) => levelsOf(s.id).has(level)).length;
+              return (
+                <label key={level}>
+                  <input type="checkbox" disabled={having.length === 0} checked={on > 0 && on === having.length} ref={(box) => { if (box) box.indeterminate = on > 0 && on < having.length; }}
+                    onChange={(e) => setLevel(usable.map((s) => s.id), level, e.target.checked)} /> {LEVEL_NAMES[level]}
+                </label>
+              );
+            })}
+          </fieldset>
+        )}
       </section>
       <section className="panel setup-options">
         <label>Razem pytań <NumberInput value={total} min={1} max={Math.max(1, most)} disabled={counts.size === 0} onChange={(count) => { setWanted(count); setItems(null); }} /></label>
-        {counts.size > 1 && <p className="muted">Pytania są dzielone między zestawy według proporcji, np. 2 i 1 oznacza dwa razy więcej pytań z pierwszego. Jeśli w którymś ich zabraknie, dołożą się pozostałe, też według proporcji.</p>}
+        {chosen.length > 1 && (
+          <div className="shares">
+            <div className="shares-title"><span>Proporcje zestawów</span><button disabled={total === most} onClick={() => change(new Map([...weights.keys()].map((id) => [id, 1])))}>Po równo</button></div>
+            <Proportions disabled={total === most} parts={chosen.map(({ id, name }) => ({ id, name, color: color(id), weight: weights.get(id)! }))}
+              onChange={(next) => change(new Map([...weights.keys()].map((id) => [id, next.get(id)!])))} />
+            <p className="muted">{total === most
+              ? "Gracie wszystkimi pytaniami. Żeby ustawić proporcje, zmniejsz liczbę pytań."
+              : "Przesuń granice między zestawami. Jeśli w którymś zabraknie pytań, dołożą się pozostałe według swoich proporcji."}</p>
+          </div>
+        )}
         <fieldset className="kind">
           <legend>Rodzaj gry</legend>
           <label><input type="radio" name="game" checked={!tournament} onChange={() => { setTournament(false); setItems(null); }} /> Zwykła gra</label>

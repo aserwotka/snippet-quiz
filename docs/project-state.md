@@ -13,7 +13,8 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 - Saved sessions, several question sets in a session, changing the scoring for one session, and penalties in multiple choice are built, tested and deployed; the user has not tried them yet.
 - One scoring for all sets works too.
 - Difficulty levels are built and tested; the user has not tried them yet.
-- The tournament mode and proportions between sets were built, tested and deployed on 2026-12-30; the user has not tried them yet.
+- The tournament mode and proportions between sets were built, tested and deployed on 2026-12-30.
+- Remarks of 2026-12-31 after trying the application are built and tested, and need a deployment of the player page: the answer after voting appears by itself, one bar with handles for the proportions, choosing levels in each set, a level set by hand always visible in the list of questions.
 - Everything the user has asked for so far is built. Next: a game with real players, then including FFmpeg with the application.
 
 ## Overview
@@ -51,7 +52,7 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 - A removed set goes to the Windows recycle bin. Replaced photos and fragments stay in the set's folder but are not exported.
 
 ### Session
-- The GM presses "Graj" next to a set and prepares a session: which sets, how many questions in total and in what proportions (equal by default; what a set cannot give is split between the others by their proportions), and the kind of game: an ordinary one, in random order (default) or as in the sets, from the first question, or a tournament. Questions do not repeat within a session.
+- The GM presses "Graj" next to a set and prepares a session: which sets, how many questions in total and in what proportions (one bar with handles between the sets, equal by default; what a set cannot give is split between the others by their proportions), which levels are taken from each set or from all of them at once,, and the kind of game: an ordinary one, in random order (default) or as in the sets, from the first question, or a tournament. Questions do not repeat within a session.
 - One scoring for all sets, per difficulty level, set with "Punktacja" on the start page and on by default (table below). It is applied to the questions of every new session; what is written in the sets stays there but is not used, and the editor does not show it. When it is turned off, the scoring of the questions is used and these values are given only to new questions, by the level of the set.
 - Before opening the session the GM can change points and penalties of the drawn questions, also one penalty for all. This is saved in the session, never in the sets.
 - After opening the GM gets a 5-character code and a link for the players.
@@ -62,7 +63,7 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 - A summary appears after the last question. The GM and the players can then return to the start page.
 - The GM can end a session at any time, after a confirmation. Players are told that it has ended.
 - The session is saved automatically from the moment the first player joins, after every change of the scores. After a crash at most the current question is lost.
-- Saved sessions are listed on the start page with the scores. The GM can continue an unfinished one or remove it (to the Windows recycle bin).
+- Saved sessions are listed on the start page with the scores. The GM can continue an unfinished one. Finished ones are listed separately at the bottom ("Zakończone sesje"), only as a record of the scores. Both can be removed (to the Windows recycle bin).
 - A continued session starts in the lobby. An interrupted question is asked again from the beginning, and its penalties are taken back. The code and the link stay the same, players keep nicknames, avatars and scores, and new ones can join. The GM sees the keys of absent players.
 - Questions removed or made unfinished since then are left out after a warning.
 
@@ -97,13 +98,14 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 1. A question has 2-6 options, one correct, and optionally a photo, a film or a sound. The options are shuffled in every game, in the same order for everyone.
 2. Players choose with the mouse or the keys 1-6. A choice is final, and everyone sees at once who chose what.
 3. The time limit is set per question: 20 s by default, 5-600 s or none. It starts when the question appears, also when there is a film.
-4. Choosing ends when the time is up or everyone present has chosen. The GM then reveals the correct option; until then nobody sees it.
+4. The correct option appears by itself when the time is up or everyone present has chosen; the GM can also reveal it earlier. The GM starts the next question.
 5. Points are a list by the order of correct answers, 10, 5, 3, 2, 1, 0 by default; further players get the last value. A wrong choice costs the penalty of the question, off by default; no choice costs nothing.
 6. The order is decided by the time on each player's own screen, so a slow connection does not matter. After returning during a question the GM's clock is used.
 
 ## Next steps
 
 1. Downloading FFmpeg by the application when it is first needed (a fixed version with a checked hash, after asking the GM), and a package that runs without building.
+2. Sorting of the sessions on the start page (asked for on 2026-12-31, for later).
 
 At any time: a game with films and more players. Merge `prototype` into `main` when the user decides it is ready, e.g. after that game.
 

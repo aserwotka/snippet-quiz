@@ -204,7 +204,8 @@ export class Game {
     if (at === null || this.now() < at) return false;
     if (this.phase === "choosing") return this.pick(null, null);
     if (this.phase === "countdown") this.openedAt = this.now();
-    this.phase = this.countingDown ? "question" : "closed";
+    if (this.countingDown) this.phase = "question";
+    else this.showAnswer();
     return true;
   }
 
@@ -216,14 +217,14 @@ export class Game {
     return this.phase === "question" && limit ? this.openedAt + limit * 1000 + GRACE_MS : null;
   }
 
-  /** The first choice is final. Choosing ends when everyone present has chosen or the time is up. */
+  /** The first choice is final. The answer is shown when everyone present has chosen or the time is up. */
   choose(id: string, index: number, option: number, ms: number): boolean {
     const { choice } = this.question, player = this.player(id);
     if (!choice || !player || this.phase !== "question" || index !== this.index || this.picks.has(id)) return false;
     if (!Number.isInteger(option) || option < 0 || option >= choice.options.length) return false;
     const elapsed = this.now() - this.openedAt;
     this.picks.set(id, { option, ms: player.ownTime ? Math.min(elapsed, Math.max(0, elapsed - MAX_DELAY_MS, ms)) : elapsed });
-    if (this.players.every((p) => !p.connected || this.picks.has(p.id))) this.phase = "closed";
+    if (this.players.every((p) => !p.connected || this.picks.has(p.id))) this.showAnswer();
     return true;
   }
 
@@ -262,7 +263,7 @@ export class Game {
   }
 
   reveal() {
-    if (this.phase !== "question" && this.phase !== "answering" && this.phase !== "resuming" && this.phase !== "closed") return;
+    if (this.phase !== "question" && this.phase !== "answering" && this.phase !== "resuming") return;
     this.answering = null;
     this.showAnswer();
   }
@@ -290,7 +291,7 @@ export class Game {
 
   /** The film or sound now on the players' screens, if any. */
   get playing(): MediaRef | null {
-    const media = this.phase === "question" || this.phase === "closed" ? this.question.questionMedia : this.phase === "reveal" ? this.question.answerMedia : null;
+    const media = this.phase === "question" ? this.question.questionMedia : this.phase === "reveal" ? this.question.answerMedia : null;
     return media && media.kind !== "photo" ? media : null;
   }
 
@@ -311,7 +312,7 @@ export class Game {
   /** The only way game data reaches players: hidden information is never included. */
   viewFor(id: string): PlayerView {
     const now = this.now();
-    const showQuestion = this.phase === "question" || this.phase === "answering" || this.phase === "resuming" || this.phase === "closed" || this.phase === "reveal";
+    const showQuestion = this.phase === "question" || this.phase === "answering" || this.phase === "resuming" || this.phase === "reveal";
     const { text, questionMedia, answer, answerMedia } = this.question;
     return {
       phase: this.phase,

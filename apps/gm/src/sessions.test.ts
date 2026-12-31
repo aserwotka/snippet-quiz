@@ -19,18 +19,23 @@ it("splits questions by proportions and fills in for small sets", () => {
   expect(split(99, [3, 5], [2, 1])).toEqual([3, 2]);
   expect(split(1, [5, 1], [5, 9])).toEqual([0, 1]);
   expect(split(5)).toEqual([]);
+  expect(split(30, [100, 100 / 3], [100, 100 / 3], [100, 100 / 3])).toEqual([10, 10, 10]);
+  expect(split(4, [0, 60], [9, 40])).toEqual([0, 4]);
   for (let total = 0; total <= 40; total++) expect(split(total, [7, 5], [20, 2], [13, 3]).reduce((a, b) => a + b)).toBe(total);
 });
 
 it("draws the requested numbers without repetitions or unfinished questions", () => {
+  const all = new Set([1, 2, 3] as const);
   const a = set("a", 20), b = set("b", 5);
   a.questions.push(question("draft", { text: "" }));
   for (let i = 0; i < 20; i++) {
-    const ids = draw([{ id: "A", set: a, count: 20 }, { id: "B", set: b, count: 2 }], true).map((x) => x.question.id);
+    const ids = draw([{ id: "A", set: a, count: 20, levels: all }, { id: "B", set: b, count: 2, levels: all }], true).map((x) => x.question.id);
     expect(new Set(ids).size).toBe(22);
     expect(ids).not.toContain("draft");
   }
-  expect(draw([{ id: "A", set: a, count: 2 }, { id: "B", set: b, count: 1 }], false).map((x) => x.question.id)).toEqual(["a0", "a1", "b0"]);
+  expect(draw([{ id: "A", set: a, count: 2, levels: all }, { id: "B", set: b, count: 1, levels: all }], false).map((x) => x.question.id)).toEqual(["a0", "a1", "b0"]);
+  a.questions[4] = question("hard", { level: 3 });
+  expect(draw([{ id: "A", set: a, count: 9, levels: new Set([1, 3]) }], true).map((x) => x.question.id)).toEqual(["hard"]);
 });
 
 it("continues with the unplayed questions and the scoring of the session", async () => {

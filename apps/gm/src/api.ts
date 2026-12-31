@@ -47,7 +47,9 @@ export interface Question {
 }
 
 export interface QuizSet { name: string; questions: Question[]; level: Level }
-export interface QuizSetSummary { id: string; name: string; questionCount: number; readyCount: number; readable: boolean }
+export interface QuizSetSummary { id: string; name: string; questionCount: number; readyCount: number; readable: boolean;
+  /** Complete questions on each level, from the easiest. */
+  readyByLevel: number[] }
 
 /** Scoring of one question in a session. `orderPoints` belongs to multiple choice. */
 export interface SessionQuestion { set: string; id: string; points: number; penalty: number; orderPoints: number[] | null }

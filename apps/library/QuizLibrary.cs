@@ -165,11 +165,12 @@ public sealed class QuizLibrary(string root, Action<string> recycle)
         try
         {
             var set = QuizFile.Read(DatabasePath(id));
-            return new QuizSetSummary(id, set.Name, set.Questions.Count, set.Questions.Count(q => q.IsReady()), true);
+            var ready = set.Questions.Where(q => q.IsReady()).ToList();
+            return new QuizSetSummary(id, set.Name, set.Questions.Count, ready.Count, true, [.. new[] { 1, 2, 3 }.Select(level => ready.Count(q => (q.Level ?? set.Level) == level))]);
         }
         catch (InvalidQuizException)
         {
-            return new QuizSetSummary(id, id, 0, 0, false);
+            return new QuizSetSummary(id, id, 0, 0, false, [0, 0, 0]);
         }
     }
 

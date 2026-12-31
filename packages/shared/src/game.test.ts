@@ -186,10 +186,9 @@ describe("a multiple choice question", () => {
     expect(game.choose(ann.id, 0, 1, 2900)).toBe(true);
     expect(game.choose(bob.id, 0, 1, 2500)).toBe(true); // Arrived later, but was faster.
     expect(game.phase).toBe("question");
-    expect(game.choose(cid.id, 0, 2, 1000)).toBe(true);
-    expect(game.phase).toBe("closed");
     expect(scores()).toEqual([0, 0, 0]);
-    game.reveal();
+    expect(game.choose(cid.id, 0, 2, 1000)).toBe(true);
+    expect(game.phase).toBe("reveal"); // At once, because everyone has chosen.
     expect(scores()).toEqual([2, 4, 0]);
     game.reveal();
     expect(scores()).toEqual([2, 4, 0]);
@@ -215,14 +214,15 @@ describe("a multiple choice question", () => {
     expect(game.choose(bob.id, 0, 1, 0)).toBe(false);
     expect(scores()).toEqual([0, 0, 0]);
   });
-  it("closes when the time is up", () => {
+  it("shows the answer when the time is up", () => {
     start(10);
     time += 10_400;
     expect(game.tick()).toBe(false);
     expect(game.choose(ann.id, 0, 1, 9990)).toBe(true); // Sent in time, delayed on the way.
     time += 100;
     expect(game.tick()).toBe(true);
-    expect(game.phase).toBe("closed");
+    expect(game.phase).toBe("reveal");
+    expect(scores()).toEqual([4, 0, 0]);
     expect(game.choose(bob.id, 0, 1, 0)).toBe(false);
     start(0);
     expect(game.nextChangeAt).toBe(null);
@@ -236,7 +236,6 @@ describe("a multiple choice question", () => {
     game.join({ key: bob.key });
     game.choose(bob.id, 0, 1, 10);
     game.choose(cid.id, 0, 1, 10); // Counted as 6000 ms.
-    game.reveal();
     expect(scores()).toEqual([2, 1, 4]);
   });
   it("does not wait for players who left", () => {
@@ -244,7 +243,7 @@ describe("a multiple choice question", () => {
     game.disconnect(cid.id);
     game.choose(ann.id, 0, 0, 0);
     game.choose(bob.id, 0, 0, 0);
-    expect(game.phase).toBe("closed");
+    expect(game.phase).toBe("reveal");
   });
 });
 
@@ -383,7 +382,6 @@ describe("a tournament", () => {
     time += 3000;
     game.choose(ann.id, 0, 0, 2900);
     game.choose(bob.id, 0, 0, 2000);
-    game.reveal();
     game.next();
     expect(game.chooser).toBe(bob.id);
   });

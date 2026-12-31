@@ -128,8 +128,7 @@ export function Editor({ id, initial, onExit }: { id: string; initial: QuizSet; 
                 <span>{i + 1}.</span>
                 <span className="title">{q.name.trim() || q.answer || q.text || "Nowe pytanie"}</span>
                 {jobs.has(q.id) ? <small className={jobs.get(q.id) === "failed" ? "error" : ""}>{jobs.get(q.id) === "failed" ? "nie udało się wyciąć" : "wycinanie…"}</small>
-                  : !isReady(q) ? <small>niedokończone</small>
-                  : levelOf(q, set) !== set.level && <small>{LEVEL_NAMES[q.level!].toLowerCase()}</small>}
+                  : <small>{[!isReady(q) && "niedokończone", q.level && LEVEL_NAMES[q.level].toLowerCase()].filter(Boolean).join(", ")}</small>}
               </button>
             </li>
           ))}

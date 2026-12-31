@@ -4,7 +4,7 @@ export const MAX_PLAYERS = 8;
 export const MAX_NICK_LENGTH = 16;
 export const AVATARS = ["🦊", "🐼", "🐸", "🦁", "🐙", "🦉", "🐧", "🐲", "🦄", "🐝", "🐢", "🦖"] as const;
 
-export type Phase = "lobby" | "countdown" | "question" | "answering" | "resuming" | "closed" | "reveal" | "choosing" | "preparing" | "summary";
+export type Phase = "lobby" | "countdown" | "question" | "answering" | "resuming" | "reveal" | "choosing" | "preparing" | "summary";
 
 /** A choice on the board of a tournament. `set` is an index in `BoardView.sets`. */
 export interface Cell { set: number; level: Level }

@@ -31,7 +31,7 @@ apps/desktop (C#, WebView2)
 | `apps/gm/src/questions.ts` | Reducing photos, cutting fragments, turning a set into a game |
 | `apps/gm/src/Home.tsx`, `Editor.tsx`, `CropBox.tsx` | List of sets, editor, selecting a fragment |
 | `apps/gm/src/api.ts`, `autosave.ts` | Requests to the library; saving after every change |
-| `apps/gm/src/SessionSetup.tsx`, `sessions.ts` | Choosing questions and scoring for a session; drawing, splitting between sets, loading a saved session |
+| `apps/gm/src/SessionSetup.tsx`, `Proportions.tsx`, `sessions.ts` | Choosing questions and scoring for a session; drawing, splitting between sets, loading a saved session |
 | `apps/gm/src/scoring.ts`, `ScoringDialog.tsx` | One scoring for all sets and each level, kept in `localStorage` of the application; `scored` applies it to the questions of a new session |
 | `apps/library/SessionStore.cs` | Saved sessions |
 | `apps/library` | C#: question sets on the disk, SQLite, ZIP, and the `/api` used by the interface |
@@ -80,7 +80,7 @@ After every change `Host.publish()` sends each player `Game.viewFor(playerId)`, 
 
 Durations are sent as remaining milliseconds, never as timestamps, because clocks differ between computers.
 
-Phases: `lobby → countdown → question ⇄ answering → reveal → countdown … → summary`. With the countdown after a wrong answer turned on: `answering → resuming → question`. Multiple choice: `question → closed → reveal`, where `closed` means that nobody can choose any more. Tournament: `reveal → choosing → preparing → countdown`.
+Phases: `lobby → countdown → question ⇄ answering → reveal → countdown … → summary`. With the countdown after a wrong answer turned on: `answering → resuming → question`. Multiple choice: `question → reveal`, by itself when everyone present has chosen or the time is up. Tournament: `reveal → choosing → preparing → countdown`.
 
 A question is answered by choosing when it has `choice`; otherwise aloud. In a set the correct option is the question's `answer`, and `choice.wrong` holds the others; `prepareGame` shuffles them. A player's `choose` message carries the time measured on their screen, which `Game` limits to a believable range.
 

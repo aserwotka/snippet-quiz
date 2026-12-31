@@ -8,6 +8,9 @@ import { questionCount } from "./words.ts";
 
 interface Props { onEdit: (id: string) => Promise<void>; onPlay: (id: string) => Promise<void>; onResume: (plan: SessionPlan) => Promise<void> }
 
+/** All questions were played, so only the scores are worth keeping. */
+const isFinished = (s: SessionSummary) => s.readable && s.completed >= s.total;
+
 export function Home({ onEdit, onPlay, onResume }: Props) {
   const [sets, setSets] = useState<QuizSetSummary[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -87,23 +90,27 @@ export function Home({ onEdit, onPlay, onResume }: Props) {
           </li>
         ))}
       </ul>
-      {sessions.length > 0 && <h2>Zapisane sesje</h2>}
-      <ul>
-        {sessions.map((s) => (
-          <li key={s.id} className="panel" aria-label={`Sesja: ${s.name}`}>
-            <div>
-              <h3>{s.readable ? s.name : "Uszkodzona sesja"}</h3>
-              <p className={s.readable ? "muted" : "error"}>
-                {!s.readable ? "Nie można odczytać tej sesji. Plik jest uszkodzony albo pochodzi z innej wersji gry."
-                  : `${s.completed >= s.total ? "Zakończona" : `Rozegrane pytania: ${s.completed} z ${s.total}`}, ${new Date(s.savedAt).toLocaleString("pl-PL", { dateStyle: "medium", timeStyle: "short" })}`}
-              </p>
-              <p className="scores">{byScore(s.players).map((p) => <span key={p.nick}><span className="avatar">{p.avatar}</span> {p.nick} <strong>{p.score}</strong></span>)}</p>
-            </div>
-            {s.readable && s.completed < s.total && <button className="primary" disabled={busy} onClick={() => resume(s)}>Wznów</button>}
-            <button disabled={busy} onClick={() => setRemoving(s)}>Usuń</button>
-          </li>
-        ))}
-      </ul>
+      {[{ title: "Zapisane sesje", list: sessions.filter((s) => !isFinished(s)) }, { title: "Zakończone sesje", list: sessions.filter(isFinished) }].map(({ title, list }) => list.length > 0 && (
+        <section key={title} aria-label={title}>
+          <h2>{title}</h2>
+          <ul>
+            {list.map((s) => (
+              <li key={s.id} className="panel" aria-label={`Sesja: ${s.name}`}>
+                <div>
+                  <h3>{s.readable ? s.name : "Uszkodzona sesja"}</h3>
+                  <p className={s.readable ? "muted" : "error"}>
+                    {!s.readable ? "Nie można odczytać tej sesji. Plik jest uszkodzony albo pochodzi z innej wersji gry."
+                      : `${isFinished(s) ? "Zakończona" : `Rozegrane pytania: ${s.completed} z ${s.total}`}, ${new Date(s.savedAt).toLocaleString("pl-PL", { dateStyle: "medium", timeStyle: "short" })}`}
+                  </p>
+                  <p className="scores">{byScore(s.players).map((p) => <span key={p.nick}><span className="avatar">{p.avatar}</span> {p.nick} <strong>{p.score}</strong></span>)}</p>
+                </div>
+                {s.readable && !isFinished(s) && <button className="primary" disabled={busy} onClick={() => resume(s)}>Wznów</button>}
+                <button disabled={busy} onClick={() => setRemoving(s)}>Usuń</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
       {removing && (
         <Confirm title="Usunąć zapisaną sesję?" text="Sesja trafi do Kosza Windows. Zestawy pytań pozostaną bez zmian." confirm="Usuń"
           onCancel={() => setRemoving(null)} onConfirm={() => {

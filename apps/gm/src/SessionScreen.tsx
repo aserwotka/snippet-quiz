@@ -113,7 +113,7 @@ function Controls({ host, answering }: { host: Host; answering: Player | undefin
       {game.phase === "preparing" && <button onClick={() => host.act((g) => g.begin())}>Nie czekaj na pobranie</button>}
       {game.countingDown && <p className="muted">Odliczanie…</p>}
       {game.phase === "question" && !game.question.choice && <p>Czekamy na zgłoszenie</p>}
-      {(game.phase === "question" || game.phase === "closed") && game.question.choice && <p>Odpowiedzi: {game.chosen} z {game.players.length}</p>}
+      {game.phase === "question" && game.question.choice && <p>Odpowiedzi: {game.chosen} z {game.players.length}</p>}
       {answering && (
         <>
           <p className="floor"><span className="avatar">{answering.avatar}</span> Odpowiada <strong>{answering.nick}</strong></p>
@@ -127,7 +127,7 @@ function Controls({ host, answering }: { host: Host; answering: Player | undefin
           <button onClick={() => host.act((g) => g.replay())}>Od początku</button>
         </>
       )}
-      {(game.phase === "question" || game.phase === "answering" || game.phase === "resuming" || game.phase === "closed") && <button onClick={() => host.act((g) => g.reveal())}>Pokaż odpowiedź</button>}
+      {(game.phase === "question" || game.phase === "answering" || game.phase === "resuming") && <button onClick={() => host.act((g) => g.reveal())}>Pokaż odpowiedź</button>}
       {game.phase === "reveal" && <button className="primary" onClick={() => host.act((g) => g.next())}>{last ? "Zakończ grę" : "Następne pytanie"}</button>}
       {waitingNote}
     </section>

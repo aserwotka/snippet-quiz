@@ -40,9 +40,9 @@ function shuffle<T>(values: readonly T[]): T[] {
 }
 
 /** Chooses questions without repeating any. In the order of the sets these are the first questions of each. */
-export function draw(sets: { id: string; set: QuizSet; count: number }[], random: boolean): Item[] {
-  const chosen = sets.flatMap(({ id, set, count }) => {
-    const ready = set.questions.filter(isReady);
+export function draw(sets: { id: string; set: QuizSet; count: number; levels: ReadonlySet<Level> }[], random: boolean): Item[] {
+  const chosen = sets.flatMap(({ id, set, count, levels }) => {
+    const ready = set.questions.filter((q) => isReady(q) && levels.has(levelOf(q, set)));
     return (random ? shuffle(ready) : ready).slice(0, count).map((question) => ({ setId: id, setName: set.name, question, level: levelOf(question, set) }));
   });
   return random ? shuffle(chosen) : chosen;
