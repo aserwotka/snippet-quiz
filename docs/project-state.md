@@ -14,7 +14,7 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 - One scoring for all sets works too.
 - Difficulty levels are built and tested; the user has not tried them yet.
 - The tournament mode and proportions between sets were built, tested and deployed on 2026-12-30.
-- Remarks of 2026-12-31 after trying the application are built and tested, and need a deployment of the player page: the answer after voting appears by itself, one bar with handles for the proportions, choosing levels in each set, a level set by hand always visible in the list of questions.
+- Remarks of 2026-12-31 after trying the application are built, tested and deployed: the answer after voting appears by itself, one bar with handles for the proportions, choosing levels in each set, a level set by hand always visible in the list of questions.
 - Everything the user has asked for so far is built. Next: a game with real players, then including FFmpeg with the application.
 
 ## Overview
@@ -106,6 +106,16 @@ Last updated: 2026-12-30. Stage: prototype, on the `prototype` branch.
 
 1. Downloading FFmpeg by the application when it is first needed (a fixed version with a checked hash, after asking the GM), and a package that runs without building.
 2. Sorting of the sessions on the start page (asked for on 2026-12-31, for later).
+
+### Requested on 2027-01-01, agreed, not built yet
+In this order:
+
+1. **New names of the question kinds**: "Pytanie otwarte" instead of "Kto pierwszy", "Pytanie quizowe" instead of "Głosowanie".
+2. **Trivia**: an optional text in a question, shown to players with the answer.
+3. **"Zgadnij liczbę" (guess the number)**, a kind of question: the GM sets the range and the answer, which must be within it. Players have a slider and a field that follow each other. Points go to the closest, the next closest and so on, set by the GM like in "Pytanie quizowe"; in a tie the faster one is higher.
+4. **Gradual reveal of a photo**, optional, hidden in advanced settings. Either smoothly from the starting area to a chosen final area, possibly further, or in steps, each with its own area and time. It stops while someone answers; an early answer is not worth more. Areas not shown yet must not reach players in a readable form.
+5. **Game mode "1 z 10"**: players have 3 lives by default. Whoever answers correctly chooses who answers next, also themselves. 15 s for an answer by default; both are set by the GM before the game. It ends when one player is left or the questions run out.
+6. **Game mode "Licytacja" (auction)**: 100 points for everyone by default. A category (a set with a level) is drawn and players bid their points for the right to answer, for 10 s by default; a higher bid does not extend the time. Correct: the stake comes back with as much again. Wrong: the stake is lost. The first player to bid everything answers at once. A question without bids is not used again. A player with 0 points is out.
 
 At any time: a game with films and more players. Merge `prototype` into `main` when the user decides it is ready, e.g. after that game.
 
